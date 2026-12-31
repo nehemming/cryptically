@@ -1,8 +1,14 @@
 # cryptically
 
-cryptically is a command-line program that encrypts and decrypts files. It runs on macOS, Linux and Windows. It can also be used as a Go library.
+cryptically is a command-line program that encrypts and decrypts files using post-quantum cryptography. It runs on macOS, Linux and Windows. It can also be used as a Go library.
 
-It uses public key encryption, which works with a pair of keys. Each key is a file:
+Post-quantum cryptography is designed to resist attacks by quantum computers. A large enough quantum computer could break RSA and the other public key methods that are widely used today. No such computer is known to exist yet, but someone could copy an encrypted file now and decrypt it when one does.
+
+By default, cryptically combines two methods: ML-KEM-768, a post-quantum method standardized by NIST, the US standards institute, as FIPS 203, and X25519, a widely used method that is not post-quantum. An attacker has to break both to decrypt a file without the private key. RSA is also available, for systems that require it.
+
+## How it works
+
+cryptically uses public key encryption, which works with a pair of keys. Each key is a file:
 
 - The **public key** encrypts files. It is not secret, so you can give it to other people.
 - The **private key** decrypts files that were encrypted with the matching public key. It must be kept secret. Anyone who has the private key, and its passphrase if it has one, can decrypt those files.
@@ -14,10 +20,9 @@ No outside expert has audited this program.
 ## Features
 
 - Encrypts file content with AES-256-GCM, a standard cipher that also detects changes to the encrypted data.
-- Creates post-quantum keys by default. These combine two methods: ML-KEM-768, which is designed to resist attacks by quantum computers, and X25519, which is widely used today. An attacker has to break both.
-- Creates RSA keys with 4096 bits if you ask for them. RSA is not safe against a large quantum computer.
+- Creates post-quantum keys by default, or RSA keys with 4096 bits if you use `--type rsa`. RSA keys do not protect against quantum computers.
 - Protects private keys with a passphrase.
-- Can sign a file, so that the receiver can check who encrypted it.
+- Can sign a file, so that the receiver can check who encrypted it. Signatures combine a post-quantum method, ML-DSA-65, with Ed25519.
 - Can give encrypted files random names, compress them, and split them into parts.
 - Can convert an encrypted file to QR codes, and rebuild the file from the scanned text.
 
