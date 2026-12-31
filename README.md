@@ -1,12 +1,6 @@
 # cryptically
 
-cryptically is a command-line program that encrypts and decrypts files using post-quantum cryptography. It runs on macOS, Linux and Windows. It can also be used as a Go library.
-
-Post-quantum cryptography is designed to resist attacks by quantum computers. A large enough quantum computer could break RSA and the other public key methods that are widely used today. No such computer is known to exist yet, but someone could copy an encrypted file now and decrypt it when one does.
-
-By default, cryptically combines two methods: ML-KEM-768, a post-quantum method standardized by NIST, the US standards institute, as FIPS 203, and X25519, a widely used method that is not post-quantum. An attacker has to break both to decrypt a file without the private key. RSA is also available, for systems that require it.
-
-## How it works
+cryptically is a command-line program that encrypts and decrypts files. It supports post-quantum cryptography. It runs on macOS, Linux and Windows, and can also be used as a Go library.
 
 cryptically uses public key encryption, which works with a pair of keys. Each key is a file:
 
