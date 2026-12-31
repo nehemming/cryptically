@@ -151,6 +151,21 @@ func TestForceKeepsWhatMatters(t *testing.T) {
 		}
 	}
 
+	// These are keys too, and one has much text before it.
+	for name, content := range map[string]string{
+		"chain.pem":       strings.Repeat("a certificate\n", 5000) + p.read("other_private.pem"),
+		"anna_public.pem": p.read("other_public.pem"),
+		"pgp.asc":         "-----BEGIN PGP PRIVATE KEY BLOCK-----\n",
+		"login.ppk":       "PuTTY-User-Key-File-3: ssh-ed25519\n",
+		"age.txt":         "# created\nAGE-SECRET-KEY-1ABC\n",
+	} {
+		p.write(filepath.Join("evil", name), "EVIL")
+		p.run(0, "encrypt", "-f", "-k", "me_public.pem", "-o", "in", filepath.Join("evil", name))
+		p.write(name, content)
+		p.run(1, "decrypt", "-f", "-k", "me_private.pem", filepath.Join("in", name+".encoded"))
+		p.wantError("refusing to replace")
+	}
+
 	// Another file can still be replaced.
 	p.run(0, "decrypt", "-f", "-k", "me_private.pem", "b.txt.encoded")
 }
@@ -163,6 +178,12 @@ func TestEncryptKeepsInputs(t *testing.T) {
 	p.write("n.encoded", "two")
 	p.run(1, "encrypt", "-f", "-k", "me_public.pem", "n", "n.encoded")
 	p.wantError("in use: n.encoded")
+
+	// Nor does it replace the key that it signs with.
+	p.run(0, "keygen", "--signing", "me")
+	p.write("me_signing_private", "three")
+	p.run(1, "encrypt", "-f", "-k", "me_public.pem", "--sign", "me_signing_private.pem", "-e", "pem", "me_signing_private")
+	p.wantError("in use: me_signing_private.pem")
 
 	if got := p.read("n.encoded"); got != "two" {
 		t.Errorf("got %q", got)

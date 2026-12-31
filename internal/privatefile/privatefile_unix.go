@@ -36,6 +36,15 @@ func isShared(info fs.FileInfo) bool {
 	return foreign(info) || info.Mode().Perm()&0o022 != 0 && info.Mode()&fs.ModeSticky == 0
 }
 
+// isPrivateGroup reports a directory that only this user and their own group can change. Many Linux systems
+// give every user a group with the same number, and let that change new directories.
+func isPrivateGroup(info fs.FileInfo) bool {
+	owner, known := info.Sys().(*syscall.Stat_t)
+
+	return known && !foreign(info) && info.Mode().Perm()&0o002 == 0 &&
+		int(owner.Gid) == os.Getgid() && os.Getgid() == os.Getuid()
+}
+
 // checkWay follows a path from the root, through every link. Whoever can change one of the directories,
 // or owns one of the links, can choose what the path leads to.
 func checkWay(path string) error {
@@ -78,7 +87,7 @@ func checkWay(path string) error {
 			}
 
 			rest = append(strings.Split(target, separator), rest...)
-		case info.IsDir() && isShared(info):
+		case info.IsDir() && isShared(info) && !isPrivateGroup(info):
 			return errDirectory(next)
 		default:
 			current = next

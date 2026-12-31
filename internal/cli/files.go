@@ -86,7 +86,8 @@ func (a *App) encrypt(ctx context.Context, args []string) error {
 	}
 
 	options.Signer = signer
-	options.Keep = slices.Clone(files) // with --force, one could be replaced before it is read
+	// With --force, one of these could be replaced before it is read.
+	options.Keep = append(slices.Clone(files), *keyFile, *signFile, *passphraseFile)
 
 	for _, file := range files {
 		made, err := a.encryptOne(ctx, file, key, options)

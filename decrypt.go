@@ -2,7 +2,6 @@ package cryptically
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,7 +40,7 @@ type DecryptOptions struct {
 	Signer *VerifyingKey
 	// Known are signers that are checked if there is no Signer, as in [ReaderOptions].
 	Known []*VerifyingKey
-	// Overwrite replaces a file that is already there, but never an encrypted file or a private key.
+	// Overwrite replaces a file that is already there, but never an encrypted file or a key.
 	Overwrite bool
 	// Keep are more files that must not be replaced, such as the one with the private key.
 	Keep []string
@@ -414,6 +414,11 @@ func save(ctx context.Context, from checkedReader, result Decrypted, options Dec
 		return Decrypted{}, err
 	}
 
+	// Decrypting can take long, and a key could have got this name since the first check.
+	if _, err := outputName(result, &options); err != nil {
+		return Decrypted{}, err
+	}
+
 	result.Path, result.SHA256, result.Signer = group.Path(name), from.SHA256(), from.Signer()
 	result.Verified = from.Verified()
 
@@ -488,17 +493,29 @@ func checkPrecious(path string) error {
 
 	defer file.close()
 
-	start, err := file.Peek(4096)
-	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, ErrDamaged) {
+	if file.form != formUnknown || isOld(file) {
+		return fmt.Errorf("%w: %s", ErrPrecious, path)
+	}
+
+	start, err := io.ReadAll(io.LimitReader(file, maxKeySearch))
+	if err != nil {
 		return wrap("read", err)
 	}
 
-	if file.form != formUnknown || isOld(file) || bytes.Contains(start, []byte("PRIVATE KEY-----")) {
+	defer clear(start)
+
+	if keyMark.Match(start) {
 		return fmt.Errorf("%w: %s", ErrPrecious, path)
 	}
 
 	return nil
 }
+
+// maxKeySearch is how much of a file is searched for a key. Certificates or notes can be before it.
+const maxKeySearch = 1 << 20
+
+// keyMark finds keys of this program, OpenSSL, OpenSSH, PGP, PuTTY and age.
+var keyMark = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*(PRIVATE|PUBLIC) KEY|PuTTY-User-Key-File-|AGE-SECRET-KEY-`)
 
 type checkedReader interface {
 	io.Reader

@@ -49,7 +49,9 @@ cryptically encrypt --key anna notes.txt
 
 A name is looked up in the key folder first, and then in the current directory. A file there is used only if its name ends in `.pem` or `.key`, because a file called `anna` could be from someone else. To use any other file, or one with the same name as a stored key, write `./anna`.
 
-Only you should be able to change the folder. If other users can, cryptically does not use the keys in it, because somebody could have replaced one. It checks the owner and the permissions, and not the access control lists that macOS and some Linux systems can add.
+Only you should be able to change the folder. If other users can, cryptically does not use the keys in it, because somebody could have replaced one. It checks this for every directory and link on the way to the key too, and the message names the one to change. In some containers, the home directory belongs to another user. Set `CRYPTICALLY_KEYS`, and `CRYPTICALLY_CONFIG` if you use a configuration file, to places in a directory that is yours.
+
+It checks the owner and the permissions, and not the access control lists that macOS and some Linux systems can add.
 
 ## Keys from a password manager
 

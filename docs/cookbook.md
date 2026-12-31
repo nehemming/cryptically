@@ -714,7 +714,7 @@ Very old files can be unencrypted, because `gocrypt` allowed that. They are refu
 | --- | --- |
 | `no key in the key folder fits this file` | Give the right key with `--key`. If the file was renamed, add `--name` |
 | `this could be an option or a file` | Write `./` before patterns, such as `./*.txt`, and look at the file that the message names. Somebody could have chosen that name to change what the command does |
-| `refusing to replace a private key or an encrypted file` | The original name is that of a file which could be your only copy. Use another directory with `--output`, or another name with `--as` |
+| `refusing to replace a key or an encrypted file` | The original name is that of a file which could be your only copy. Use another directory with `--output`, or another name with `--as` |
 | `the key folder has no` | Check the name with `key list`. To use a file instead, write `./` before its name |
 | `gocrypt made it without a key` | Anyone could have written the file. If you trust it, use `--unencrypted` |
 | `other users can change this file` | Run `chmod go-w` on the key folder and the files in it, and check the keys with `key list` |

@@ -48,5 +48,5 @@ func Read(path string) ([]byte, error) {
 func CheckDirectory(path string) error { return checkWay(path) }
 
 func errDirectory(path string) error {
-	return fmt.Errorf("%w, because they can change its directory: %s", ErrPermissions, path)
+	return fmt.Errorf("%w, because they can change its directory: %s (%s)", ErrPermissions, path, advice)
 }

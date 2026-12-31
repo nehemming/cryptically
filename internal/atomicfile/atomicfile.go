@@ -18,6 +18,10 @@ const (
 	Public fs.FileMode = 0o644
 )
 
+// backupPrefix starts the name of a file that is being replaced. If this process is ended at that moment,
+// it can be the only copy, so the name differs from that of unfinished files.
+const backupPrefix = ".cryptically-old-"
+
 // ErrExists reports a file that is already there.
 var ErrExists = errors.New("the file already exists")
 
@@ -175,20 +179,19 @@ func (g *Group) Commit() error {
 
 func (g *Group) commit(next *File) error {
 	if next.IsHidden() {
-		if !g.overwrite {
-			return g.reveal(next)
+		// A temporary name would leave the content behind if this process ended here. So the file that
+		// it replaces has to move first.
+		if g.overwrite {
+			if err := g.backUp(next, true); err != nil {
+				return err
+			}
 		}
 
-		temporary := temporaryName()
-		if err := nameHidden(next.directory, next.file, temporary); err != nil {
-			return fmt.Errorf("name file: %w", err)
-		}
-
-		next.temporary = temporary
+		return g.reveal(next)
 	}
 
 	if g.overwrite {
-		if err := g.backUp(next); err != nil {
+		if err := g.backUp(next, false); err != nil {
 			return err
 		}
 	} else if err := g.root.Link(next.temporary, next.name); err == nil {
@@ -249,8 +252,8 @@ func (f *File) release() {
 	}
 }
 
-// backUp gives the file that will be replaced a second name.
-func (g *Group) backUp(next *File) error {
+// backUp gives the file that will be replaced a second name, or only that one if it has to move.
+func (g *Group) backUp(next *File, move bool) error {
 	info, err := g.root.Lstat(next.name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -262,10 +265,10 @@ func (g *Group) backUp(next *File) error {
 		return fmt.Errorf("%w, and is a directory: %s", ErrExists, g.Path(next.name))
 	}
 
-	backup := temporaryName()
+	backup := backupPrefix + rand.Text()
 
 	// With a link, there is a file with the right name at every moment. Not all file systems have them.
-	if g.root.Link(next.name, backup) != nil {
+	if move || g.root.Link(next.name, backup) != nil {
 		if err := g.root.Rename(next.name, backup); err != nil {
 			return fmt.Errorf("keep the old file: %w", err)
 		}

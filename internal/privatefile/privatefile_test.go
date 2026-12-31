@@ -103,3 +103,23 @@ func TestWay(t *testing.T) {
 		t.Error("a path that leads nowhere was accepted")
 	}
 }
+
+// TestPrivateGroup has a directory that the group of the user can change, as many Linux systems make them.
+func TestPrivateGroup(t *testing.T) {
+	outer := filepath.Join(t.TempDir(), "config")
+	inner := filepath.Join(outer, "inner")
+	path := filepath.Join(inner, "f")
+
+	if err := errors.Join(os.MkdirAll(inner, 0o700), os.WriteFile(path, []byte("x"), 0o600), os.Chmod(outer, 0o775)); err != nil {
+		t.Fatal(err)
+	}
+
+	want := privatefile.ErrPermissions
+	if os.Getuid() == os.Getgid() {
+		want = nil
+	}
+
+	if _, err := privatefile.Read(path); !errors.Is(err, want) {
+		t.Errorf("got %v, want %v", err, want)
+	}
+}

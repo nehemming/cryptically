@@ -48,7 +48,7 @@ A reader must refuse a file name that could lead to another directory. The sende
 
 ## Text
 
-A file can be base64 with padding, in lines of 64 characters. Nothing says so, except that the start only makes sense when it is decoded. A reader leaves out spaces, tabs, line ends, `>`, non-breaking spaces and byte order marks, because email can add them.
+A file can be base64 with padding, in lines of 64 characters. Nothing says so, except that the start only makes sense when it is decoded. A reader leaves out spaces, tabs, line ends, `>`, non-breaking spaces and byte order marks, because email can add them. It refuses other characters, and a last character with unused bits that are not zero.
 
 ## Split files
 

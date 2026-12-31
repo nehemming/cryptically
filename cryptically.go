@@ -66,7 +66,7 @@ var (
 	// ErrInUse reports decrypted content that would replace a file that is needed.
 	ErrInUse = errors.New("refusing to replace a file that is in use")
 	// ErrPrecious reports decrypted content that would replace a file which could be the only copy.
-	ErrPrecious = errors.New("refusing to replace a private key or an encrypted file")
+	ErrPrecious = errors.New("refusing to replace a key or an encrypted file")
 	// ErrManifest reports a manifest that was given to [NewReader], which cannot open other files.
 	ErrManifest = errors.New("this is the manifest of a split file")
 	// ErrTooLarge reports content that expands to more than the limit.

@@ -76,7 +76,7 @@ The number of the chunk, its tag and the checksum at the end already show every 
 
 **It cannot protect a computer that an attacker controls.** Malicious software can read files before they are encrypted or after they are decrypted, and can record a passphrase. Go can also move memory, so keys cannot be reliably erased while the program runs.
 
-**A forced end can leave decrypted content on some disks.** On the usual disks of macOS (APFS) and Linux, a file that is being decrypted has no name until it is complete, so the system deletes it if the program is killed. Windows, and disks such as exFAT USB sticks, cannot do that. There, the content is first encrypted with a random key that exists only in memory. It is written decrypted only at the end, in a file with a name that starts with `.cryptically-`. If the program is killed in that last moment, the file can remain, so delete it.
+**A forced end can leave decrypted content on some disks.** On the usual disks of macOS (APFS) and Linux, a file that is being decrypted has no name until it is complete, so the system deletes it if the program is killed. Windows, and disks such as exFAT USB sticks, cannot do that. There, the content is first encrypted with a random key that exists only in memory. It is written decrypted only at the end, in a file with a name that starts with `.cryptically-`. If the program is killed in that last moment, the file can remain, so delete it. This also needs free space for the content twice.
 
 **It does not erase the original.** Modern disks can keep copies of deleted files. Use disk encryption.
 
@@ -110,7 +110,7 @@ Problems that were found and fixed are in the [changelog](../CHANGELOG.md). To r
 | Send a signed file on to somebody else, as if the signer had | The signature is for one receiver, one name and one file name | Yes |
 | Put a signed file into a false manifest, to give it another name | Parts of a manifest have a binding that no file name can have | Yes |
 | Get unchecked content into another program, with `--stdout` | Content is held back until the signature is right, if `--signer` is used or the signer is in the key folder. Other content is written as it is decrypted, so ignore it if the exit code is not 0 | Yes |
-| Choose a file name that writes to another directory, or replaces a key | Such names are refused. Even with `--force`, `decrypt` never replaces a private key or an encrypted file | Yes |
+| Choose a file name that writes to another directory, or replaces a key | Such names are refused. Even with `--force`, `decrypt` never replaces a key or an encrypted file. It recognizes keys of this program, OpenSSL, OpenSSH, PGP, PuTTY and age | Yes |
 | Choose a file name that a later command takes for an option, such as `--key=x.txt` | Names that start with a dash are refused. A command stops if a file has the name of an option, or if an option is given twice | Yes |
 | Put control characters into a name or the content, to mislead in a terminal or change the clipboard | They are refused in file names, and shown as text in a terminal | Yes |
 | Put an unencrypted file from `gocrypt` in the place of an encrypted one | It is refused without `--unencrypted` | Yes |

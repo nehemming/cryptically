@@ -303,3 +303,54 @@ func TestCloseTwice(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+// TestHiddenReplaces checks that a file which is replaced is gone after that, and is back if that fails.
+func TestHiddenReplaces(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "a")
+
+		if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		group, err := atomicfile.Open(dir, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		file, err := group.CreateHidden("a", atomicfile.Private)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		want := "new"
+		if _, err = file.Write([]byte(want)); err != nil {
+			t.Fatal(err)
+		}
+
+		if fail {
+			want = "old"
+
+			// The second file cannot replace a directory, so the first has to give its name back.
+			if _, err = group.Create("d", atomicfile.Private); err != nil {
+				t.Fatal(err)
+			}
+
+			if err = os.Mkdir(filepath.Join(dir, "d"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		if err = group.Commit(); (err != nil) != fail {
+			t.Errorf("got %v", err)
+		}
+
+		group.Close()
+
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != want || !fail && count(t, dir) != 1 {
+			t.Errorf("got %q, %v, and %d files", got, err, count(t, dir))
+		}
+	}
+}

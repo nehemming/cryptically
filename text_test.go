@@ -102,6 +102,7 @@ func TestEmailedDamage(t *testing.T) {
 		"a sign":     func(text string) string { return text[:200] + "*" + text[200:] },
 		"cut":        func(text string) string { return text[:len(text)-70] },
 		"more":       func(text string) string { return strings.TrimRight(text, "=\n") + strings.Repeat("A", 400) },
+		"long noise": func(text string) string { return text[:200] + strings.Repeat(" ", 3<<20) + text[200:] },
 		"only noise": func(string) string { return strings.Repeat("> \n", 3000) },
 	} {
 		for _, random := range []bool{false, true} {

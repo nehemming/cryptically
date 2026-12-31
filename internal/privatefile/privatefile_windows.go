@@ -22,8 +22,8 @@ const fileDeleteChild = 0x40
 const trustedInstaller = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
 
 // checkWay looks at the directory of a path and at that of the file it leads to, or at the path itself
-// if that is a directory. Making a link needs special rights on Windows, and everyone can make new
-// directories at the top of a drive, so it does not look further.
+// if that is a directory. Everyone can make new directories at the top of a drive on
+// Windows, so it does not look further.
 func checkWay(path string) error {
 	target, err := filepath.EvalSymlinks(path)
 	if err != nil {

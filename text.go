@@ -39,17 +39,31 @@ func isNoise(one byte) bool {
 
 // newTextReader decodes base64 text.
 func newTextReader(from io.Reader) io.Reader {
-	return &textReader{base64.NewDecoder(base64.StdEncoding, &quietReader{from})}
+	return &textReader{base64.NewDecoder(base64.StdEncoding.Strict(), &quietReader{from: from})}
 }
 
-// quietReader leaves out the noise.
-type quietReader struct{ from io.Reader }
+// quietReader leaves out the noise. It does not accept much of it in one place, because reading that
+// could not be canceled.
+type quietReader struct {
+	from  io.Reader
+	noise int
+}
+
+const maxNoise = 1 << 20
 
 func (r *quietReader) Read(data []byte) (int, error) {
 	for {
 		count, err := r.from.Read(data)
+		r.noise += count
+
 		if count = len(withoutNoise(data[:count])); count > 0 || err != nil || len(data) == 0 {
+			r.noise = 0
+
 			return count, err //nolint:wrapcheck // the decoder needs io.EOF as it is
+		}
+
+		if r.noise > maxNoise {
+			return 0, ErrDamaged
 		}
 	}
 }
@@ -138,7 +152,7 @@ func textForm(start *bufio.Reader) (form, error) {
 		return formUnknown, nil
 	}
 
-	decoded, err := base64.StdEncoding.DecodeString(string(clean[:length]))
+	decoded, err := base64.StdEncoding.Strict().DecodeString(string(clean[:length]))
 	if err != nil {
 		return formUnknown, nil //nolint:nilerr // then it is not text
 	}

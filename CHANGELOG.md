@@ -36,7 +36,7 @@ These problems were found in reviews before the first release, and fixed:
 - `decrypt --stdout` wrote content before it had refused a wrong signature of a known signer.
 - A key name that was not in the key folder could match a file in the current directory.
 - A key could be reached through a link or directory that other users could change.
-- With `--force`, a received file could replace a private key, or an encrypted file that was still to be read.
+- With `--force`, a received file could replace a key, or an encrypted file that was still to be read.
 - The names of the pictures from `key split` had a part of a checksum of the first sheet.
 - A file that gocrypt made without a key was accepted if no key was named. It now needs `--unencrypted`.
 - Content and file names could send control characters to a terminal.

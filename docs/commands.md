@@ -10,7 +10,7 @@ Where a key is needed, give the path of its file, its name in the [key folder](c
 
 Sizes are in bytes, or end in `K`, `M` or `G` for multiples of 1024.
 
-No command replaces a file unless you use `--force`, and `keygen` never does. Ctrl-C stops any command. It leaves no unfinished files, unless you press it twice or the system ends the program by force. What is left then has a name that starts with `.cryptically-`, and you can delete it. The [security guide](security.md) says when it could contain decrypted content.
+No command replaces a file unless you use `--force`, and `keygen` never does. Ctrl-C stops any command. It leaves no unfinished files, unless you press it twice or the system ends the program by force. What is left then has a name that starts with `.cryptically-`, and you can delete it. One that starts with `.cryptically-old-` is different: it is the file that was being replaced with `--force`. If that is missing, give it its name back. The [security guide](security.md) says when it could contain decrypted content.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -94,7 +94,7 @@ If a file is signed, and the key folder has the public key of the signer, the si
 | `--unencrypted` | Read files that `gocrypt` made without a key. Anyone could have written them, so they are refused without this option |
 | `-c`, `--stdout` | Write the content to standard output. In a terminal, characters that control it are shown as text, such as `\x1b`. If the exit code is not 0, do not use what it wrote, because the end could be missing |
 | `--max-size SIZE` | The most that a compressed file can expand to. The default is `10G` |
-| `-f`, `--force` | Replace files that are already there, but never a private key or an encrypted file |
+| `-f`, `--force` | Replace files that are already there, but never a key or an encrypted file |
 
 ## cryptically key add
 
