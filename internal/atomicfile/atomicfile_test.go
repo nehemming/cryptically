@@ -159,6 +159,70 @@ func TestAbandon(t *testing.T) {
 	}
 }
 
+// TestHidden checks that there is nothing to find before a file is complete.
+func TestHidden(t *testing.T) {
+	for _, overwrite := range []bool{false, true} {
+		dir := t.TempDir()
+
+		group, err := atomicfile.Open(dir, overwrite)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		file, err := group.CreateHidden("a", atomicfile.Private)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if !file.IsHidden() {
+			group.Close()
+			t.Skip("this file system cannot do it")
+		}
+
+		if _, err = file.Write([]byte("content")); err != nil || file.Close() != nil || count(t, dir) != 0 {
+			t.Errorf("got %v, and %d files", err, count(t, dir))
+		}
+
+		// Another program takes the name.
+		if err = os.WriteFile(filepath.Join(dir, "a"), []byte("other"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		err, want := group.Commit(), "content"
+		if !overwrite {
+			want = "other"
+		}
+
+		if errors.Is(err, atomicfile.ErrExists) == overwrite {
+			t.Errorf("overwrite %t: got %v", overwrite, err)
+		}
+
+		group.Close()
+
+		got, _ := os.ReadFile(filepath.Join(dir, "a"))
+		info, err := os.Stat(filepath.Join(dir, "a"))
+
+		if string(got) != want || err != nil || info.Mode().Perm() != atomicfile.Private || count(t, dir) != 1 {
+			t.Errorf("overwrite %t: got %q, %v, and %d files", overwrite, got, info.Mode(), count(t, dir))
+		}
+	}
+}
+
+func TestHiddenCannotEscape(t *testing.T) {
+	group, err := atomicfile.Open(t.TempDir(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer group.Close()
+
+	for _, name := range []string{"../b", "a/b", "/b", "..", ".", ""} {
+		if _, err := group.CreateHidden(name, atomicfile.Private); err == nil {
+			t.Errorf("%q was accepted", name)
+		}
+	}
+}
+
 func TestCannotEscape(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "in")
 	if err := os.Mkdir(dir, 0o700); err != nil {

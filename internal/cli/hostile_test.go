@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/nehemming/cryptically"
@@ -106,5 +107,64 @@ func TestReceivedNames(t *testing.T) {
 		if err := cryptically.CheckReceivedName(name); err != nil {
 			t.Errorf("%q: %v", name, err)
 		}
+	}
+}
+
+// TestForceKeepsWhatMatters has names from a sender that are those of other files here.
+func TestForceKeepsWhatMatters(t *testing.T) {
+	p := start(t)
+	p.run(0, "keygen", "me")
+	p.run(0, "keygen", "other")
+
+	for _, directory := range []string{"evil", "parts", "in"} {
+		if err := os.Mkdir(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	p.write("b.txt", strings.Repeat("genuine ", 1000))
+	p.run(0, "encrypt", "-k", "me_public.pem", "b.txt")
+	p.run(0, "encrypt", "-k", "me_public.pem", "-t", "-s", "5K", "-o", "parts", "b.txt")
+
+	// Mallory's files decrypt to the name of a file that comes later, of a part, and of a key.
+	for name, directory := range map[string]string{"b.txt.encoded": ".", "b.txt-002.encoded": "parts", "other_private.pem": "."} {
+		path := filepath.Join("evil", name)
+		p.write(path, "EVIL")
+		p.run(0, "encrypt", "-f", "-r", "--prefix", "0", "-k", "me_public.pem", "-o", "in", path)
+
+		first, err := filepath.Glob(filepath.Join("in", "0*"))
+		if err != nil || len(first) != 1 {
+			t.Fatal(first, err)
+		}
+
+		before := p.read(filepath.Join(directory, name))
+		p.run(1, "decrypt", "-f", "-k", "me_private.pem", "-o", directory, first[0])
+		p.wantError("refusing to replace")
+		p.run(1, "decrypt", "-f", "-k", "me_private.pem", "-o", directory, first[0], "b.txt.encoded")
+
+		if p.read(filepath.Join(directory, name)) != before {
+			t.Errorf("%s was replaced", name)
+		}
+
+		if err := os.Remove(first[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Another file can still be replaced.
+	p.run(0, "decrypt", "-f", "-k", "me_private.pem", "b.txt.encoded")
+}
+
+// TestEncryptKeepsInputs would replace a file before it is read.
+func TestEncryptKeepsInputs(t *testing.T) {
+	p := start(t)
+	p.run(0, "keygen", "me")
+	p.write("n", "one")
+	p.write("n.encoded", "two")
+	p.run(1, "encrypt", "-f", "-k", "me_public.pem", "n", "n.encoded")
+	p.wantError("in use: n.encoded")
+
+	if got := p.read("n.encoded"); got != "two" {
+		t.Errorf("got %q", got)
 	}
 }

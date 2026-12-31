@@ -169,13 +169,24 @@ func TestPictureCannotBeWritten(t *testing.T) {
 
 // TestFalseTotals has many codes that each say they are one of 999. This must not take memory for all.
 func TestFalseTotals(t *testing.T) {
+	// The race detector adds much to both, so only the difference counts.
+	honest, false999 := memoryFor(t, 2), memoryFor(t, 999)
+	if false999 > honest+100<<20 {
+		t.Errorf("it used %d MB, and %d MB for small totals", false999>>20, honest>>20)
+	}
+}
+
+// memoryFor returns the bytes that it takes to refuse codes of many files and keys.
+func memoryFor(t *testing.T, total int) uint64 {
+	t.Helper()
+
 	var files, keys strings.Builder
 
 	for i := range 20000 {
-		id := encodingForTest.EncodeToString([]byte(fmt.Sprintf("%016d", i)))
-		files.WriteString(crafted(id, 1, 999, "ME"))
+		id := encodingForTest.EncodeToString(fmt.Appendf(nil, "%016d", i))
+		files.WriteString(crafted(id, 1, total, "ME"))
 
-		body := fmt.Sprintf("CRYPTK1:%s:1:999:ME:", id)
+		body := fmt.Sprintf("CRYPTK1:%s:1:%d:ME:", id, total)
 		sum := sha256.Sum256([]byte(body))
 		keys.WriteString(body + encodingForTest.EncodeToString(sum[:5]))
 	}
@@ -194,9 +205,7 @@ func TestFalseTotals(t *testing.T) {
 
 	runtime.ReadMemStats(&after)
 
-	if used := after.TotalAlloc - before.TotalAlloc; used > 100<<20 {
-		t.Errorf("it used %d MB", used>>20)
-	}
+	return after.TotalAlloc - before.TotalAlloc
 }
 
 var encodingForTest = base32.StdEncoding.WithPadding(base32.NoPadding)

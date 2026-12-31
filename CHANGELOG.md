@@ -12,7 +12,8 @@ One program, `cryptically`, replaces `gocrypt` and `gokeygen`, and the package `
 - Options in the POSIX and GNU style.
 - Splitting, with an encrypted manifest for parts with random names.
 - Optional signatures, with Ed25519 and ML-DSA-65 together. `keygen --signing`, `encrypt --sign` and `decrypt --signer`.
-- Compression, and text files.
+- Compression.
+- Files as text, for email. They can be read even if an email program changed the lines.
 - A key folder, to use keys by name, with `key add`, `key list`, `key remove` and `keygen --store`. `decrypt` finds the key that fits, and shows the name of a known signer.
 - Keys from environment variables, with `CRYPTICALLY_KEY` or `env:NAME`, so that credrun can supply them from a password manager.
 - Patterns such as `*.txt` in place of a list of files, also on Windows.
@@ -34,9 +35,12 @@ These problems were found in reviews before the first release, and fixed:
 - A signed file could be listed in a false manifest, and then had another name with a signature that looked right. The parts of a manifest now have a binding of their own.
 - `decrypt --stdout` wrote content before it had refused a wrong signature of a known signer.
 - A key name that was not in the key folder could match a file in the current directory.
-- A link in a key folder that other users could change was accepted.
+- A key could be reached through a link or directory that other users could change.
+- With `--force`, a received file could replace a private key, or an encrypted file that was still to be read.
+- The names of the pictures from `key split` had a part of a checksum of the first sheet.
 - A file that gocrypt made without a key was accepted if no key was named. It now needs `--unencrypted`.
 - Content and file names could send control characters to a terminal.
+- Decrypted content could be left on the disk if the system killed the program during `decrypt`.
 - A small text file could make `qr join` use a large amount of memory.
 - With `--force`, one file could replace another from the same command.
 

@@ -86,11 +86,15 @@ func (a *App) encrypt(ctx context.Context, args []string) error {
 	}
 
 	options.Signer = signer
+	options.Keep = slices.Clone(files) // with --force, one could be replaced before it is read
 
 	for _, file := range files {
-		if err := a.encryptOne(ctx, file, key, options); err != nil {
+		made, err := a.encryptOne(ctx, file, key, options)
+		if err != nil {
 			return fmt.Errorf("%s: %w", file, err)
 		}
+
+		options.Keep = append(options.Keep, made...)
 	}
 
 	return nil
@@ -148,7 +152,7 @@ func checkEncrypt(files []string, keyFile, signFile, passphraseFile string, rand
 	return nil
 }
 
-func (a *App) encryptOne(ctx context.Context, file string, key *cryptically.PublicKey, options cryptically.EncryptOptions) error {
+func (a *App) encryptOne(ctx context.Context, file string, key *cryptically.PublicKey, options cryptically.EncryptOptions) ([]string, error) {
 	var (
 		result cryptically.Encrypted
 		err    error
@@ -161,7 +165,7 @@ func (a *App) encryptOne(ctx context.Context, file string, key *cryptically.Publ
 	}
 
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	a.print(oneLine(file) + "\n  sha256    " + result.SHA256 + "\n")
@@ -174,7 +178,7 @@ func (a *App) encryptOne(ctx context.Context, file string, key *cryptically.Publ
 		a.print("  manifest  " + oneLine(result.Manifest) + " (decrypt this one, with all of the others beside it)\n")
 	}
 
-	return nil
+	return result.Files, nil
 }
 
 func (a *App) decrypt(ctx context.Context, args []string) error {
@@ -262,6 +266,7 @@ func (a *App) decryptWith(ctx context.Context, files []string, keyFile, signerFi
 
 	// The sender chose the names of the files, so one could be the name of your key.
 	options.Keep = append(keys.files(), keyFile, passphraseFile, signerFile)
+	options.Keep = append(options.Keep, files...)
 
 	return a.decryptAll(ctx, files, open, names, options)
 }
@@ -377,7 +382,7 @@ func (a *App) showDecrypted(file, keyName string, names map[string]string, resul
 		}
 
 		text += "\n  signed by " + who + " (checked)"
-	} else if result.Signer == "" && len(names) > 0 {
+	} else if result.Signer == "" {
 		text += "\n  not signed"
 	}
 

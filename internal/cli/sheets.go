@@ -72,6 +72,8 @@ func (a *App) keySplit(ctx context.Context, args []string) error {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 
+	a.warnWeak(path, key)
+
 	sheets, err := divide(key, shares, needed)
 	if err != nil {
 		return err
@@ -130,8 +132,9 @@ func divide(key []byte, shares, needed int) ([][]string, error) {
 // sheetNames returns a file name for each code. The first code of sheet 2 is "key-abcdefgh-sheet-2.png",
 // and more codes on the same sheet add their number.
 func sheetNames(sheets [][]string) (names []string) {
-	// Every sheet has its own ID, so this is from the first one.
-	set := strings.ToLower(strings.Split(sheets[0][0], ":")[1][:8])
+	// The data starts with the random name of the set. The ID of a sheet would say something about the
+	// content of that sheet to whoever sees the names.
+	set := strings.ToLower(strings.Split(sheets[0][0], ":")[4][:8])
 
 	for i, texts := range sheets {
 		for code := range texts {

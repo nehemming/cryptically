@@ -2,9 +2,9 @@ package cryptically
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -40,7 +40,7 @@ type DecryptOptions struct {
 	Signer *VerifyingKey
 	// Known are signers that are checked if there is no Signer, as in [ReaderOptions].
 	Known []*VerifyingKey
-	// Overwrite replaces a file that is already there, but never one of the encrypted files.
+	// Overwrite replaces a file that is already there, but never an encrypted file or a private key.
 	Overwrite bool
 	// Keep are more files that must not be replaced, such as the one with the private key.
 	Keep []string
@@ -261,12 +261,22 @@ func checkPart(ctx context.Context, path string, part manifestPart) error {
 	sum := sha256.New()
 
 	if info.Size() == part.Size {
-		if err := copyAll(ctx, sum, file); err != nil {
+		if err = copyAll(ctx, sum, file); err != nil {
 			return err
 		}
 	}
 
-	if info.Size() != part.Size || hex.EncodeToString(sum.Sum(nil)) != part.SHA256 {
+	if info.Size() == part.Size && hex.EncodeToString(sum.Sum(nil)) == part.SHA256 {
+		return nil
+	}
+
+	// The checksum is of the text as it was made, and email can change where its lines end.
+	same, err := isSameText(ctx, path, part)
+	if err != nil {
+		return err
+	}
+
+	if !same {
 		return fmt.Errorf("%w: %s is not the part that the manifest describes", ErrDamaged, part.Name)
 	}
 
@@ -277,8 +287,9 @@ func checkPart(ctx context.Context, path string, part manifestPart) error {
 type source struct {
 	*bufio.Reader
 
-	form form
-	file *os.File
+	form   form
+	file   *os.File
+	isText bool
 }
 
 func openSource(path string) (*source, error) {
@@ -289,7 +300,7 @@ func openSource(path string) (*source, error) {
 
 	s := &source{Reader: bufio.NewReader(file), file: file}
 
-	start, err := s.Peek(base64.StdEncoding.EncodedLen(preambleSize))
+	start, err := s.Peek(preambleSize)
 	if err != nil && !errors.Is(err, io.EOF) {
 		s.close()
 
@@ -300,31 +311,20 @@ func openSource(path string) (*source, error) {
 		return s, nil
 	}
 
-	// A line is longer than this, so there is no line break in it.
-	if decoded, err := base64.StdEncoding.DecodeString(string(start)); err == nil {
-		if s.form = identify(decoded); s.form != formUnknown {
-			s.Reader = bufio.NewReader(&textReader{base64.NewDecoder(base64.StdEncoding, s.Reader)})
-		}
+	if s.form, err = textForm(s.Reader); err != nil {
+		s.close()
+
+		return nil, err
+	}
+
+	if s.form != formUnknown {
+		s.Reader, s.isText = bufio.NewReader(newTextReader(s.Reader)), true
 	}
 
 	return s, nil
 }
 
 func (s *source) close() { _ = s.file.Close() }
-
-// textReader reports text that is not valid as damage.
-type textReader struct{ from io.Reader }
-
-func (r *textReader) Read(data []byte) (int, error) {
-	count, err := r.from.Read(data)
-
-	var corrupt base64.CorruptInputError
-	if errors.As(err, &corrupt) || errors.Is(err, io.ErrUnexpectedEOF) {
-		err = ErrDamaged
-	}
-
-	return count, err
-}
 
 // partReader joins the parts of a split file. It opens one at a time.
 type partReader struct {
@@ -377,7 +377,7 @@ func (r *partReader) close() {
 // save writes decrypted content to where it should go.
 func save(ctx context.Context, from checkedReader, result Decrypted, options DecryptOptions) (Decrypted, error) {
 	if options.Output != nil {
-		if err := output(ctx, options.Output, from, from.Signed() && (options.Signer != nil || len(options.Known) > 0)); err != nil {
+		if err := output(ctx, options.Output, from, from.Signed() && (options.Signer != nil || len(options.Known) > 0), ""); err != nil {
 			return Decrypted{}, err
 		}
 
@@ -399,12 +399,14 @@ func save(ctx context.Context, from checkedReader, result Decrypted, options Dec
 
 	defer group.Close()
 
-	file, err := group.Create(name, atomicfile.Private)
+	file, err := group.CreateHidden(name, atomicfile.Private)
 	if err != nil {
 		return Decrypted{}, fmt.Errorf("decrypt: %w", err)
 	}
 
-	if err := copyAll(ctx, file, from); err != nil {
+	// Decrypting can take long, and content must not be left if the system ends the program. So if the
+	// file has a name already, it gets the content only at the end.
+	if err := output(ctx, file, from, !file.IsHidden(), options.Directory); err != nil {
 		return Decrypted{}, err
 	}
 
@@ -419,12 +421,13 @@ func save(ctx context.Context, from checkedReader, result Decrypted, options Dec
 }
 
 // output copies decrypted content. If it is held, nothing is written until all of it is checked.
-func output(ctx context.Context, to io.Writer, from io.Reader, hold bool) error {
+// Until then, it is encrypted, in a temporary file in the directory.
+func output(ctx context.Context, to io.Writer, from io.Reader, hold bool, directory string) error {
 	if !hold {
 		return copyAll(ctx, to, from)
 	}
 
-	held, err := newSpool()
+	held, err := newSpool(directory)
 	if err != nil {
 		return err
 	}
@@ -468,7 +471,33 @@ func outputName(result Decrypted, options *DecryptOptions) (string, error) {
 		}
 	}
 
+	if options.Overwrite && target.Mode().IsRegular() {
+		return name, checkPrecious(filepath.Join(options.Directory, name))
+	}
+
 	return name, nil
+}
+
+// checkPrecious reports a file that must not be replaced. The sender chooses the name of decrypted
+// content, and it could be that of a private key, or of an encrypted file that is still to be read.
+func checkPrecious(path string) error {
+	file, err := openSource(path)
+	if err != nil {
+		return err
+	}
+
+	defer file.close()
+
+	start, err := file.Peek(4096)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, ErrDamaged) {
+		return wrap("read", err)
+	}
+
+	if file.form != formUnknown || isOld(file) || bytes.Contains(start, []byte("PRIVATE KEY-----")) {
+		return fmt.Errorf("%w: %s", ErrPrecious, path)
+	}
+
+	return nil
 }
 
 type checkedReader interface {

@@ -3,6 +3,7 @@ package privatefile
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"unsafe"
 
@@ -20,9 +21,48 @@ const fileDeleteChild = 0x40
 // trustedInstaller is the account that owns the files of Windows itself.
 const trustedInstaller = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
 
-// foreign does nothing here. Making a link needs special rights on Windows, and the check of the
-// directory covers who can put one there.
-func foreign(os.FileInfo) bool { return false }
+// checkWay looks at the directory of a path and at that of the file it leads to, or at the path itself
+// if that is a directory. Making a link needs special rights on Windows, and everyone can make new
+// directories at the top of a drive, so it does not look further.
+func checkWay(path string) error {
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return fmt.Errorf("check permissions: %w", err)
+	}
+
+	directories := []string{filepath.Dir(path), filepath.Dir(target)}
+	if info, err := os.Stat(target); err == nil && info.IsDir() {
+		directories = []string{target}
+	}
+
+	for _, path := range directories {
+		if err := checkOne(path); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func checkOne(path string) error {
+	directory, err := os.Open(path) //nolint:gosec // the caller chooses the path
+	if err != nil {
+		return fmt.Errorf("check permissions: %w", err)
+	}
+
+	defer func() { _ = directory.Close() }()
+
+	shared, err := changeable(directory)
+	if err != nil {
+		return fmt.Errorf("check permissions: %w", err)
+	}
+
+	if shared {
+		return errDirectory(path)
+	}
+
+	return nil
+}
 
 // changeable reports whether users other than this one and administrators can change an open
 // file or directory.

@@ -244,7 +244,7 @@ func TestSpoolFaults(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
 	t.Setenv("TMP", os.Getenv("TMPDIR"))
 
-	closed, err := newSpool()
+	closed, err := newSpool(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +256,7 @@ func TestSpoolFaults(t *testing.T) {
 	}
 
 	// Another program changes the temporary file.
-	changed, err := newSpool()
+	changed, err := newSpool(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

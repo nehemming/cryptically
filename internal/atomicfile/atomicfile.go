@@ -47,6 +47,8 @@ type File struct {
 	// backup is another name of the file that this one replaced, or "".
 	backup      string
 	isCommitted bool
+	// directory is set if the file has no name yet. It stays open until it gets one.
+	directory *os.File
 }
 
 // Create starts a file. The caller must close it before Commit.
@@ -68,6 +70,62 @@ func (g *Group) Create(name string, mode fs.FileMode) (*File, error) {
 	return next, nil
 }
 
+// CreateHidden is like Create, for content that must not be left behind if the system ends this process
+// at once. Not every file system can do that, so see [File.IsHidden].
+func (g *Group) CreateHidden(name string, mode fs.FileMode) (*File, error) {
+	// What names the file later does not check this, as the root does for others.
+	if name == "." || name != filepath.Base(name) || !filepath.IsLocal(name) {
+		return nil, fmt.Errorf("create file: %w: %s", fs.ErrInvalid, name)
+	}
+
+	if _, err := g.root.Lstat(name); err == nil && !g.overwrite {
+		return nil, fmt.Errorf("%w: %s", ErrExists, g.Path(name))
+	}
+
+	directory, err := g.root.Open(".")
+	if err != nil {
+		return nil, fmt.Errorf("open directory: %w", err)
+	}
+
+	file, err := g.openHidden(directory, mode)
+	if err != nil {
+		_ = directory.Close()
+
+		return g.Create(name, mode)
+	}
+
+	next := &File{file: file, name: name, directory: directory}
+	g.files = append(g.files, next)
+
+	return next, nil
+}
+
+// openHidden first tries all of it with an empty file. It would be too late to find out at the end that
+// the file cannot have a name.
+func (g *Group) openHidden(directory *os.File, mode fs.FileMode) (*os.File, error) {
+	trial, err := openHidden(g.root, directory, mode)
+	if err != nil {
+		return nil, err
+	}
+
+	name := temporaryName()
+	err = nameHidden(directory, trial, name)
+	_ = trial.Close()
+
+	if err != nil {
+		return nil, err
+	}
+
+	if err := g.root.Remove(name); err != nil {
+		return nil, fmt.Errorf("remove file: %w", err)
+	}
+
+	return openHidden(g.root, directory, mode)
+}
+
+// IsHidden reports whether the file has no name yet. If this process ends, nothing is left of it.
+func (f *File) IsHidden() bool { return f.directory != nil }
+
 // Path returns where a file of the group is.
 func (g *Group) Path(name string) string { return filepath.Join(g.root.Name(), name) }
 
@@ -78,6 +136,15 @@ func (f *File) Write(data []byte) (int, error) {
 
 // Close makes sure that the content is on the disk.
 func (f *File) Close() error {
+	if f.IsHidden() {
+		// Without a name, closing it would delete it.
+		if err := f.file.Sync(); err != nil {
+			return fmt.Errorf("finish file: %w", err)
+		}
+
+		return nil
+	}
+
 	if err := errors.Join(f.file.Sync(), f.file.Close()); err != nil {
 		return fmt.Errorf("finish file: %w", err)
 	}
@@ -97,6 +164,8 @@ func (g *Group) Commit() error {
 		if next.backup != "" {
 			_ = g.root.Remove(next.backup)
 		}
+
+		next.release()
 	}
 
 	g.files = nil
@@ -105,6 +174,19 @@ func (g *Group) Commit() error {
 }
 
 func (g *Group) commit(next *File) error {
+	if next.IsHidden() {
+		if !g.overwrite {
+			return g.reveal(next)
+		}
+
+		temporary := temporaryName()
+		if err := nameHidden(next.directory, next.file, temporary); err != nil {
+			return fmt.Errorf("name file: %w", err)
+		}
+
+		next.temporary = temporary
+	}
+
 	if g.overwrite {
 		if err := g.backUp(next); err != nil {
 			return err
@@ -145,6 +227,28 @@ func (g *Group) commit(next *File) error {
 	return nil
 }
 
+// reveal gives a hidden file its name in one step. It never replaces a file.
+func (g *Group) reveal(next *File) error {
+	err := nameHidden(next.directory, next.file, next.name)
+	if errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("%w: %s", ErrExists, g.Path(next.name))
+	} else if err != nil {
+		return fmt.Errorf("name file: %w", err)
+	}
+
+	next.isCommitted = true
+
+	return nil
+}
+
+// release closes what a hidden file kept open.
+func (f *File) release() {
+	if f.IsHidden() {
+		_ = f.file.Close()
+		_ = f.directory.Close()
+	}
+}
+
 // backUp gives the file that will be replaced a second name.
 func (g *Group) backUp(next *File) error {
 	info, err := g.root.Lstat(next.name)
@@ -179,6 +283,7 @@ func temporaryName() string { return ".cryptically-" + rand.Text() }
 func (g *Group) Close() {
 	for _, next := range g.files {
 		_ = next.file.Close() // it is usually closed already
+		next.release()
 
 		if next.temporary != "" {
 			_ = g.root.Remove(next.temporary)

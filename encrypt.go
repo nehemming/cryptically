@@ -3,7 +3,6 @@ package cryptically
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -12,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/nehemming/cryptically/internal/atomicfile"
 )
@@ -56,6 +56,8 @@ type EncryptOptions struct {
 	Signer *SigningKey
 	// Overwrite replaces files that are already there.
 	Overwrite bool
+	// Keep are files that must not be replaced, such as others that are still to be encrypted.
+	Keep []string
 }
 
 func (o EncryptOptions) check() (EncryptOptions, error) {
@@ -181,12 +183,35 @@ func Encrypt(ctx context.Context, from io.Reader, fileName string, key *PublicKe
 		result.Manifest = group.Path(name)
 	}
 
+	if err := checkKept(slices.Concat(result.Files, []string{result.Manifest}), options.Keep); err != nil {
+		return Encrypted{}, err
+	}
+
 	// Nothing has its name before this, so stopping now leaves nothing.
 	if err := context.Cause(ctx); err != nil {
 		return Encrypted{}, err //nolint:wrapcheck // the caller sees its own cause
 	}
 
 	return result, wrap("encrypt", group.Commit())
+}
+
+// checkKept reports a new file that would replace one of those to keep. It asks the system whether they
+// are the same, because names that differ can be the same file.
+func checkKept(made, keep []string) error {
+	for _, path := range made {
+		target, err := os.Stat(path)
+		if err != nil {
+			continue // there is nothing to replace
+		}
+
+		for _, kept := range keep {
+			if used, err := os.Stat(kept); err == nil && os.SameFile(target, used) {
+				return fmt.Errorf("%w: %s", ErrInUse, kept)
+			}
+		}
+	}
+
+	return nil
 }
 
 // writeManifest encrypts the list of parts. The manifest is an ordinary encrypted file with a random
@@ -287,7 +312,7 @@ func (w *partWriter) next() error {
 	w.parts = append(w.parts, manifestPart{Name: name})
 
 	if w.options.Text {
-		w.text = base64.NewEncoder(base64.StdEncoding, &lineWriter{to: writerFunc(w.raw)})
+		w.text = newTextWriter(writerFunc(w.raw))
 		w.room = w.options.PartSize / (lineLength + 1) * lineBytes
 	}
 

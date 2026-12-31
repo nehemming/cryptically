@@ -10,7 +10,7 @@ import (
 )
 
 // spool holds content back until it is checked. It is a temporary file, encrypted with a key that is
-// only in memory, so that the content is never on the disk as it is.
+// only in memory. If the system ends this process and the file is left, nobody can read it.
 type spool struct {
 	*chunkWriter
 
@@ -18,7 +18,7 @@ type spool struct {
 	named bool // it still has to be removed
 }
 
-func newSpool() (*spool, error) {
+func newSpool(directory string) (*spool, error) {
 	key := make([]byte, secretSize)
 	_, _ = rand.Read(key) // never fails
 
@@ -29,7 +29,7 @@ func newSpool() (*spool, error) {
 		return nil, err
 	}
 
-	file, err := os.CreateTemp("", "cryptically-")
+	file, err := os.CreateTemp(directory, ".cryptically-")
 	if err != nil {
 		return nil, fmt.Errorf("make temporary file: %w", err)
 	}

@@ -351,8 +351,8 @@ func TestSigning(t *testing.T) {
 
 	p.wantError("this was not checked")
 
-	// A file without a signature says nothing about who made it.
-	if got := p.run(0, "decrypt", "-f", "-k", "me_private.pem", unsigned); strings.Contains(got+p.err.String(), "sign") {
+	// A file without a signature has nothing about who made it.
+	if got := p.run(0, "decrypt", "-f", "-k", "me_private.pem", unsigned); !strings.Contains(got, "\n  not signed\n") || strings.Contains(p.err.String(), "sign") {
 		t.Errorf("got %s%s", got, p.err.String())
 	}
 

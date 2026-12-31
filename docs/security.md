@@ -19,7 +19,7 @@ This guide says how cryptically protects files, where that protection ends, and 
 | Question | Answer |
 | --- | --- |
 | Can someone read a file without the private key? | No known attack can do this, including one with a quantum computer if the key is post-quantum |
-| Can someone change a file unnoticed? | No. Every changed, missing or moved byte is refused |
+| Can someone change a file unnoticed? | No. Any change to the content, its name or its signature is refused. Only the layout of a text file, or where a file is cut into parts, can change without effect |
 | Can someone tell who sent a file? | Only the receiver can, and only if it was signed |
 | Can someone send you a file and pretend to be somebody else? | Yes, unless you check the signature. Your public key lets anyone encrypt a file for you |
 | Can a lost key or passphrase be recovered? | No |
@@ -35,7 +35,7 @@ This guide says how cryptically protects files, where that protection ends, and 
 | Purpose | Method | Standard |
 | --- | --- | --- |
 | Protect the secret, by default | HPKE with ML-KEM-768 and X25519 | RFC 9180, FIPS 203, RFC 7748 |
-| Protect the secret, as an option | RSA-OAEP with SHA-256, 4096 bits | RFC 8017 |
+| Protect the secret, as an option | RSA-OAEP with SHA-256. New keys have 4096 bits, and existing ones need at least 2048 | RFC 8017 |
 | Derive keys | HKDF-SHA256 | RFC 5869 |
 | Encrypt the content | AES-256-GCM | FIPS 197, SP 800-38D |
 | Check the key and the header | HMAC-SHA256 | FIPS 198-1 |
@@ -54,7 +54,7 @@ Random numbers come from the operating system. The methods come from Go's standa
 - **Chunks cannot be changed, moved, repeated, removed or exchanged between files.** The number of each chunk, and whether it is the last, are part of its encryption.
 - **Nothing gets its name until it is complete and correct.** An error or Ctrl-C leaves no partial file.
 - **Slow passphrase guessing.** Each guess needs 256 MiB of memory and about a tenth of a second on a current laptop.
-- **Few dependencies.** Four modules are built in, and the build fails if there is another.
+- **Few dependencies.** Four modules are built in, and the checks for every change fail if there is another.
 
 ### Why chunks do not contain a hash of the previous chunk
 
@@ -76,7 +76,7 @@ The number of the chunk, its tag and the checksum at the end already show every 
 
 **It cannot protect a computer that an attacker controls.** Malicious software can read files before they are encrypted or after they are decrypted, and can record a passphrase. Go can also move memory, so keys cannot be reliably erased while the program runs.
 
-**A forced end can leave decrypted content.** If the system kills the program or loses power during `decrypt`, a file with a name that starts with `.cryptically-` can remain. Only you can read it. Delete it.
+**A forced end can leave decrypted content on some disks.** On the usual disks of macOS (APFS) and Linux, a file that is being decrypted has no name until it is complete, so the system deletes it if the program is killed. Windows, and disks such as exFAT USB sticks, cannot do that. There, the content is first encrypted with a random key that exists only in memory. It is written decrypted only at the end, in a file with a name that starts with `.cryptically-`. If the program is killed in that last moment, the file can remain, so delete it.
 
 **It does not erase the original.** Modern disks can keep copies of deleted files. Use disk encryption.
 
@@ -93,6 +93,7 @@ There is no known way to read a file without its key, to change one unnoticed, o
 | The holder of the last sheet can choose a different key as the result, if they see the other sheets first | A dishonest holder of a sheet | Compare the checksum from `key split` with the one from `key join` |
 | A protected key file can be made to contain two keys, with a passphrase for each | Whoever made the key file, who has to know both | This does not affect keys that you made |
 | A signed file can be sent again later, and still looks right | Anyone who has the file | Put a date in the content if this matters |
+| A long original name can fill a line of the terminal, so that its end looks like another line of the output | Whoever encrypted the file | Use `--signer` where the sender matters, and do not rely on reading `signed by` |
 | The security of a private key without a passphrase is that of its file | Anyone who can read or replace the file | Use a passphrase, or keep the key in a password manager |
 
 Problems that were found and fixed are in the [changelog](../CHANGELOG.md). To report another, see the [security policy](../SECURITY.md).
@@ -101,15 +102,15 @@ Problems that were found and fixed are in the [changelog](../CHANGELOG.md). To r
 
 | Attack | Defence | Tested |
 | --- | --- | --- |
-| Change or cut an encrypted file | Header check, chunk tags, checksum | Every byte is changed, and the file is cut at every length |
+| Change or cut an encrypted file | Header check, chunk tags, checksum | A bit in every byte is changed, and the file is cut at every length |
 | Move, repeat or remove chunks, or take them from another file | Numbered chunks, a mark on the last, one key per file | Yes |
 | Swap or replace parts of a split file | The manifest has the checksum of every part | Yes |
 | Use the wrong key, or rename the file | Both are part of the key derivation | Yes |
 | Forge one of the two signatures | Both have to be right | Yes |
 | Send a signed file on to somebody else, as if the signer had | The signature is for one receiver, one name and one file name | Yes |
 | Put a signed file into a false manifest, to give it another name | Parts of a manifest have a binding that no file name can have | Yes |
-| Get unchecked content into another program, with `--stdout` | Signed content is held back until the signature is right | Yes |
-| Choose a file name that writes to another directory, or replaces a key | Such names are refused, and keys are never replaced | Yes |
+| Get unchecked content into another program, with `--stdout` | Content is held back until the signature is right, if `--signer` is used or the signer is in the key folder. Other content is written as it is decrypted, so ignore it if the exit code is not 0 | Yes |
+| Choose a file name that writes to another directory, or replaces a key | Such names are refused. Even with `--force`, `decrypt` never replaces a private key or an encrypted file | Yes |
 | Choose a file name that a later command takes for an option, such as `--key=x.txt` | Names that start with a dash are refused. A command stops if a file has the name of an option, or if an option is given twice | Yes |
 | Put control characters into a name or the content, to mislead in a terminal or change the clipboard | They are refused in file names, and shown as text in a terminal | Yes |
 | Put an unencrypted file from `gocrypt` in the place of an encrypted one | It is refused without `--unencrypted` | Yes |
@@ -145,14 +146,14 @@ A key in an environment variable can be read by other programs that run as you, 
 ### The key folder
 
 - A name is looked up in the key folder first. A file in the current directory is used only if its name ends in `.pem` or `.key`, or if it is written as `./name`.
-- Stored keys are not used if the permissions let other users change them or the folder. Access control lists, which macOS and some Linux systems can add, are not checked.
-- No command replaces a stored key, and `key remove` needs `--force` for a private key.
+- Stored keys are not used if the permissions let other users change them, the folder, or a link or directory on the way there. On Windows, only the folder and the file are checked. A key that you give as a file is not checked. Access control lists, which macOS and some Linux systems can add, are not checked.
+- `keygen` and the `key` commands never replace a key with another one, and `key remove` needs `--force` for a private key.
 - Adding a public key does not prove whose it is. Compare its fingerprint with the owner first.
 - Nothing is signed without `--sign`.
 
 ### Private keys on paper
 
-`key split` divides a key so that fewer sheets than needed reveal nothing about it. This does not depend on the difficulty of a calculation, so faster computers do not change it. Each sheet shows how large the key file is, the number of the sheet, how many there are and how many are needed.
+`key split` divides a key so that fewer sheets than needed reveal nothing about its content. This does not depend on the difficulty of a calculation, so faster computers do not change it. Each sheet shows how large the key file is, the number of the sheet, how many there are and how many are needed.
 
 - Enough holders together have the key file. A passphrase keeps them from using it.
 - Printers, print queues and phones can keep copies of what they print or scan.
@@ -175,7 +176,7 @@ New files can be read only by you, except public keys, which are not secret. On 
 | Can what it encrypts be decrypted? | Files of many sizes, around every boundary between chunks, are encrypted and decrypted with every option, and compared |
 | Does it do what this documentation says? | A separate program, written from the [file format](format.md) in Python with OpenSSL, decrypts 164 files of every kind. It has no code from this project (`make independent`) |
 | Will files still open after an update? | Sample files from the first version of the format are decrypted in every test run |
-| Is every change noticed? | Each byte of a file is changed in turn, and the file is cut at every length |
+| Is every change noticed? | A bit in each byte of a file is changed in turn, and the file is cut at every length |
 | Can a damaged or hostile file crash it? | Fuzzing feeds random changes to the readers of files, keys, QR codes, sheets and images |
 | Is a split key right? | Every combination of up to 6 sheets is tried. Sheets from a separate program are joined, and the values on a sheet are checked to be even |
 | Does the documentation work? | Every option is compared with the commands guide |

@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/nehemming/cryptically/qr"
 )
 
 // TestKeySheets takes keys of every type through sheets, and uses them again.
@@ -93,4 +95,27 @@ func TestSheetProblems(t *testing.T) {
 
 	p.run(1, "qr", "join", "-o", "x", "key-*.png")
 	p.wantError("use cryptically key join")
+}
+
+// TestSheetNamesSayNothing compares the names with a checksum of what is on the first sheet.
+func TestSheetNamesSayNothing(t *testing.T) {
+	p := start(t)
+	p.run(0, "keygen", "me")
+	p.run(0, "key", "split", "-s", "2", "me_private.pem")
+
+	names, err := filepath.Glob("key-*-sheet-1*.png")
+	if err != nil || len(names) == 0 {
+		t.Fatal(names, err)
+	}
+
+	set := strings.ToUpper(strings.Split(names[0], "-")[1])
+
+	text, err := qr.ReadPNG([]byte(p.read(names[0])))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(text, ":"+set) || strings.Contains(text, "CRYPTK1:"+set) {
+		t.Errorf("%s is not from the random name of the set: %.60s", set, text)
+	}
 }

@@ -400,6 +400,10 @@ cryptically encrypt --key anna_public.pem --text notes.txt
 
 The result contains only letters, digits and a few symbols, and is about a third larger. Open `notes.txt.encoded` in a text editor, copy everything, and paste it into the message. Anna saves the text in a file, which must also be called `notes.txt.encoded`, and decrypts it as usual.
 
+It does not matter if the email program changes the line ends, wraps the lines differently, adds spaces or puts `>` in front of them. Only the encrypted text can be in the file, so leave out greetings and signatures.
+
+If the message would be too long, add `--split 50K`, and send each file in a message of its own.
+
 ## Read a file without saving it
 
 To look up a password or a wallet address, you may not want a decrypted copy left on the disk. Print the content in the terminal instead:
@@ -710,6 +714,7 @@ Very old files can be unencrypted, because `gocrypt` allowed that. They are refu
 | --- | --- |
 | `no key in the key folder fits this file` | Give the right key with `--key`. If the file was renamed, add `--name` |
 | `this could be an option or a file` | Write `./` before patterns, such as `./*.txt`, and look at the file that the message names. Somebody could have chosen that name to change what the command does |
+| `refusing to replace a private key or an encrypted file` | The original name is that of a file which could be your only copy. Use another directory with `--output`, or another name with `--as` |
 | `the key folder has no` | Check the name with `key list`. To use a file instead, write `./` before its name |
 | `gocrypt made it without a key` | Anyone could have written the file. If you trust it, use `--unencrypted` |
 | `other users can change this file` | Run `chmod go-w` on the key folder and the files in it, and check the keys with `key list` |

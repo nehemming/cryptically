@@ -67,3 +67,39 @@ func TestRead(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// TestWay has a private file that is reached through a place which others can change.
+func TestWay(t *testing.T) {
+	base := t.TempDir()
+	at := func(name string) string { return filepath.Join(base, name) }
+
+	err := errors.Join(
+		os.MkdirAll(at("safe/keys"), 0o700), os.Mkdir(at("shared"), 0o700), os.Mkdir(at("shared/inside"), 0o700),
+		os.WriteFile(at("safe/key"), []byte("x"), 0o600), os.WriteFile(at("shared/inside/key"), []byte("x"), 0o600),
+		os.Symlink("../key", at("safe/keys/relative")),
+		os.Symlink(at("safe/key"), at("shared/middle")), os.Symlink(at("shared/middle"), at("safe/keys/chain")),
+		os.Symlink(at("safe"), at("shared/folder")), os.Symlink("loop", at("safe/loop")),
+		os.Chmod(at("shared"), 0o777),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, want := range map[string]error{
+		"safe/key": nil, "safe/keys/relative": nil, "safe/keys/../key": nil,
+		"safe/keys/chain": privatefile.ErrPermissions, "shared/folder/key": privatefile.ErrPermissions,
+		"shared/inside/key": privatefile.ErrPermissions,
+	} {
+		if _, err := privatefile.Read(at(name)); !errors.Is(err, want) {
+			t.Errorf("%s: got %v, want %v", name, err, want)
+		}
+	}
+
+	if privatefile.CheckDirectory(at("safe")) != nil || privatefile.CheckDirectory(at("shared/inside")) == nil {
+		t.Error("the wrong directory was refused")
+	}
+
+	if privatefile.CheckDirectory(at("safe/loop")) == nil || privatefile.CheckDirectory(at("none")) == nil {
+		t.Error("a path that leads nowhere was accepted")
+	}
+}

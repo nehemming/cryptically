@@ -30,14 +30,19 @@ const (
 
 	pemStart = "-----BEGIN "
 
+	// blank is what an editor or email program can put before the first block.
+	blank = " \t\r\n\ufeff"
+
 	// maxOld is a limit because these files have to be in memory, as they were for gocrypt.
 	maxOld = 2 << 30
 )
 
 func isOld(from *source) bool {
+	start, _ := from.Peek(4096) // a short file is not an error
+	start = bytes.TrimLeft(start, blank)
+
 	for _, block := range []string{oldMeta, oldName} {
-		want := pemStart + block + "-----"
-		if start, _ := from.Peek(len(want)); string(start) == want {
+		if bytes.HasPrefix(start, []byte(pemStart+block+"-----")) {
 			return true
 		}
 	}
@@ -90,6 +95,7 @@ func (r *oldReader) Verified() bool { return false }
 
 func openOld(data []byte, key *PrivateKey, boundName string) (name string, content []byte, encrypted bool, err error) {
 	blocks := map[string][]byte{}
+	data = bytes.TrimLeft(data, blank)
 
 	for {
 		block, rest := pem.Decode(data)

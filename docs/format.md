@@ -48,7 +48,7 @@ A reader must refuse a file name that could lead to another directory. The sende
 
 ## Text
 
-A file can be base64 with padding, in lines of 64 characters. Nothing says so, except that the start only makes sense when it is decoded.
+A file can be base64 with padding, in lines of 64 characters. Nothing says so, except that the start only makes sense when it is decoded. A reader leaves out spaces, tabs, line ends, `>`, non-breaking spaces and byte order marks, because email can add them.
 
 ## Split files
 
@@ -71,6 +71,8 @@ A manifest is an encrypted file of its own, with this JSON as its content:
 ```
 
 For the file that the parts make, the name in the binding is `"manifest\0" | boundName`. A file name cannot have a zero byte, so no other file can be listed as a part.
+
+The size and the checksum are of the part as it was made. If a part is text and they do not match, a reader decodes it, encodes it again in lines of 64 characters that each end in a line feed, and compares that.
 
 In version 1 of the manifest, the name in the binding is `boundName` alone. A reader must refuse a signed file there, because an attacker could list a file that was signed under its own name.
 

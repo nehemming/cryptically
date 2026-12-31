@@ -365,7 +365,7 @@ func TestNothingBeforeTheCheck(t *testing.T) {
 // TestSpoolIsEncrypted looks at what is on the disk.
 func TestSpoolIsEncrypted(t *testing.T) {
 	for _, size := range []int{0, 1, chunkSize - 1, chunkSize, 3 * chunkSize} {
-		held, err := newSpool()
+		held, err := newSpool(t.TempDir())
 		if err != nil {
 			t.Fatal(err)
 		}
