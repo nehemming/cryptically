@@ -105,6 +105,22 @@ cryptically decrypt report.txt.encoded
 
 A private key or its passphrase can also come from a password manager, through [credrun](https://github.com/nehemming/credrun). The [cookbook](docs/cookbook.md#keep-your-private-key-in-a-password-manager) shows how.
 
+### Keep a private key on paper
+
+A private key can be split into sheets of QR codes, to print and keep in different places. Here, any 3 of 5 sheets rebuild the key, and fewer reveal nothing about it:
+
+```bash
+cryptically key split --shares 5 --needed 3 --output sheets me_private.pem
+```
+
+To rebuild the key:
+
+```bash
+cryptically key join --output me_private.pem sheets/*.png
+```
+
+If the key has a passphrase, the rebuilt key needs it too. The [cookbook](docs/cookbook.md#keep-your-private-key-on-paper) explains how to print and test the sheets.
+
 ## File names
 
 The name of an encrypted file is part of its encryption, so decryption fails if the file has been renamed. When that happens, supply the original name:

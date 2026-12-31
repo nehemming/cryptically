@@ -57,10 +57,12 @@ var (
 	ErrMixed = errors.New("these are codes of different files")
 )
 
-// Codes start with one of these, for a single file or for a manifest and its parts.
+// Codes start with one of these, for a single file, for a manifest and its parts, or for a share of a
+// private key.
 const (
-	kindFile = "CRYPTQ1"
-	kindSet  = "CRYPTS1"
+	kindFile  = "CRYPTQ1"
+	kindSet   = "CRYPTS1"
+	kindShare = "CRYPTK1"
 )
 
 // Only characters that a QR code can store in its compact form are used.
@@ -68,7 +70,7 @@ var encoding = base32.StdEncoding.WithPadding(base32.NoPadding)
 
 // frame matches the text of a code. It finds the end without a separator, because some readers join
 // what they read.
-var frame = regexp.MustCompile(`((CRYPTQ1|CRYPTS1):([A-Z2-7]{26}):(\d{1,3}):(\d{1,3}):([A-Z2-7]{2,960}):)([A-Z2-7]{8})`)
+var frame = regexp.MustCompile(`((CRYPTQ1|CRYPTS1|CRYPTK1):([A-Z2-7]{26}):(\d{1,3}):(\d{1,3}):([A-Z2-7]{2,960}):)([A-Z2-7]{8})`)
 
 // Split returns the text of each code for a file.
 func Split(data []byte) ([]string, error) { return split(kindFile, data) }
@@ -109,66 +111,94 @@ func check(text string) string {
 // once, and with anything in between.
 func Join(text string) ([]byte, error) {
 	kind, data, err := join(text)
-	if err == nil && kind != kindFile {
+	if err == nil && kind == kindSet {
 		return nil, ErrSet
 	}
 
 	return data, err
 }
 
+// join returns what the codes of one file or set have in them.
 func join(text string) (kind string, data []byte, err error) {
-	var (
-		id    string
-		parts [][]byte
-	)
+	found, err := collect(text)
+	if err != nil {
+		return "", nil, err
+	}
+
+	for _, next := range found {
+		if next.kind == kindShare {
+			return "", nil, ErrShare
+		}
+	}
+
+	if len(found) > 1 {
+		return "", nil, ErrMixed
+	}
+
+	data, err = found[0].join()
+
+	return found[0].kind, data, err
+}
+
+// series is the codes that belong together.
+type series struct {
+	kind, id string
+	parts    [][]byte
+}
+
+// collect returns every series that the text has codes of, and at least one.
+func collect(text string) ([]*series, error) {
+	var all []*series
 
 	for _, found := range frame.FindAllStringSubmatch(text, -1) {
-		body, nextKind, nextID, sum := found[1], found[2], found[3], found[7]
+		body, kind, id, sum := found[1], found[2], found[3], found[7]
 		if check(body) != sum {
-			return "", nil, fmt.Errorf("%w: code %s was not read correctly", ErrDamaged, found[4])
+			return nil, fmt.Errorf("%w: code %s was not read correctly", ErrDamaged, found[4])
 		}
 
 		number, _ := strconv.Atoi(found[4]) // the expression allows digits only
 		total, _ := strconv.Atoi(found[5])
 
-		if parts == nil {
-			kind, id, parts = nextKind, nextID, make([][]byte, total)
+		at := slices.IndexFunc(all, func(s *series) bool { return s.kind == kind && s.id == id })
+		if at < 0 {
+			at = len(all)
+			all = append(all, &series{kind: kind, id: id, parts: make([][]byte, total)})
 		}
 
-		if nextID != id || nextKind != kind {
-			return "", nil, ErrMixed
+		slice, err := encoding.DecodeString(found[6])
+		if err != nil || total != len(all[at].parts) || number < 1 || number > total {
+			return nil, ErrDamaged
 		}
 
-		slice, failed := encoding.DecodeString(found[6])
-		if failed != nil || total != len(parts) || number < 1 || number > total {
-			return "", nil, ErrDamaged
-		}
-
-		parts[number-1] = slice
+		all[at].parts[number-1] = slice
 	}
 
-	if len(parts) == 0 {
-		return "", nil, ErrNoCodes
+	if len(all) == 0 {
+		return nil, ErrNoCodes
 	}
 
+	return all, nil
+}
+
+func (s *series) join() ([]byte, error) {
 	var missing []string
 
-	for i, part := range parts {
+	for i, part := range s.parts {
 		if part == nil {
 			missing = append(missing, strconv.Itoa(i+1))
 		}
 	}
 
 	if len(missing) > 0 {
-		return "", nil, fmt.Errorf("%w: %s of %d", ErrMissing, strings.Join(missing, ", "), len(parts))
+		return nil, fmt.Errorf("%w: %s of %d", ErrMissing, strings.Join(missing, ", "), len(s.parts))
 	}
 
-	data = slices.Concat(parts...)
-	if identity(data) != id {
-		return "", nil, ErrDamaged
+	data := slices.Concat(s.parts...)
+	if identity(data) != s.id {
+		return nil, ErrDamaged
 	}
 
-	return kind, data, nil
+	return data, nil
 }
 
 // WritePNG draws one text from [Split] as a QR code.

@@ -32,6 +32,7 @@ var (
 	errForceSet = errors.New("--force is not for codes with a manifest, so use an empty directory")
 	errStdin    = errors.New("only one thing can be from standard input")
 	errNoSign   = errors.New("--passphrase-file is for the key of --sign")
+	errReadBack = errors.New("a picture could not be read back, so nothing was made")
 	errSize     = errors.New("needs a size, such as 500K, 10M or 1G")
 )
 
@@ -411,7 +412,7 @@ func (a *App) qrMakeOne(ctx context.Context, file, directory string, force bool)
 		return fmt.Errorf("make QR codes: %w", err)
 	}
 
-	made, err := drawCodes(ctx, texts, directory, force)
+	made, err := drawCodes(ctx, texts, codeNames(texts), directory, force)
 	if err != nil {
 		return err
 	}
@@ -465,7 +466,7 @@ func (a *App) qrMakeSet(ctx context.Context, manifest string, files []string, di
 		return fmt.Errorf("make QR codes: %w", err)
 	}
 
-	made, err := drawCodes(ctx, texts, directory, force)
+	made, err := drawCodes(ctx, texts, codeNames(texts), directory, force)
 	if err != nil {
 		return err
 	}
@@ -484,8 +485,20 @@ func sameFile(a, b string) bool {
 	return firstErr == nil && secondErr == nil && os.SameFile(first, second)
 }
 
-// drawCodes makes a picture for each text, and returns their paths.
-func drawCodes(ctx context.Context, texts []string, directory string, force bool) ([]string, error) {
+// codeNames returns a file name for each code. The name of the file that they are of can be a secret, so
+// the pictures do not have it. This is from the code.
+func codeNames(texts []string) []string {
+	names := make([]string, len(texts))
+	for i, text := range texts {
+		names[i] = fmt.Sprintf("qr-%s-%03d.png", strings.ToLower(strings.Split(text, ":")[1][:8]), i+1)
+	}
+
+	return names
+}
+
+// drawCodes makes a picture for each text, and returns their paths. It reads every picture again before
+// any of them gets its name.
+func drawCodes(ctx context.Context, texts, names []string, directory string, force bool) ([]string, error) {
 	group, err := atomicfile.Open(directory, force)
 	if err != nil {
 		return nil, fmt.Errorf("make QR codes: %w", err)
@@ -500,16 +513,24 @@ func drawCodes(ctx context.Context, texts []string, directory string, force bool
 			return nil, err //nolint:wrapcheck // Run looks for this cause
 		}
 
-		// The name of the file can be a secret, so the pictures do not have it. This is from the code.
-		name := fmt.Sprintf("qr-%s-%03d.png", strings.ToLower(strings.Split(text, ":")[1][:8]), i+1)
-		made[i] = oneLine(group.Path(name))
+		made[i] = oneLine(group.Path(names[i]))
 
-		picture, err := group.Create(name, atomicfile.Private)
+		var picture bytes.Buffer
+		if err := qr.WritePNG(&picture, text); err != nil {
+			return nil, fmt.Errorf("make QR codes: %w", err)
+		}
+
+		if again, err := qr.ReadPNG(picture.Bytes()); err != nil || again != text {
+			return nil, fmt.Errorf("make QR codes: %w", errReadBack)
+		}
+
+		file, err := group.Create(names[i], atomicfile.Private)
 		if err != nil {
 			return nil, fmt.Errorf("make QR codes: %w", err)
 		}
 
-		if err := errors.Join(qr.WritePNG(picture, text), picture.Close()); err != nil {
+		_, err = file.Write(picture.Bytes())
+		if err = errors.Join(err, file.Close()); err != nil {
 			return nil, fmt.Errorf("make QR codes: %w", err)
 		}
 	}
@@ -519,6 +540,32 @@ func drawCodes(ctx context.Context, texts []string, directory string, force bool
 	}
 
 	return made, nil
+}
+
+// readCodes returns the text of codes, from pictures of them or from text files.
+func (a *App) readCodes(ctx context.Context, files []string) (string, error) {
+	var text strings.Builder
+
+	for _, file := range files {
+		scan, err := a.readInput(ctx, file, maxScan)
+		if err != nil {
+			return "", err
+		}
+
+		if qr.IsPNG(scan) {
+			code, err := qr.ReadPNG(scan)
+			if err != nil {
+				return "", fmt.Errorf("%s: %w (for a photo, or a tilted or skewed image, use a QR code reader, and give its text)", file, err)
+			}
+
+			scan = []byte(code)
+		}
+
+		text.Write(scan)
+		text.WriteByte('\n')
+	}
+
+	return text.String(), nil
 }
 
 // qrJoin makes the file again from text.
@@ -536,30 +583,16 @@ func (a *App) qrJoin(ctx context.Context, args []string) error {
 		return fmt.Errorf("%w: %w", ErrUsage, errNoOutput)
 	}
 
-	var text bytes.Buffer
-
-	for _, file := range files {
-		scan, failed := a.readInput(ctx, file, maxScan)
-		if failed != nil {
-			return failed
-		}
-
-		if qr.IsPNG(scan) {
-			code, unclear := qr.ReadPNG(scan)
-			if unclear != nil {
-				return fmt.Errorf("%s: %w (for a photo, or a tilted or skewed image, use a QR code reader, and give its text)", file, unclear)
-			}
-
-			scan = []byte(code)
-		}
-
-		text.Write(scan)
-		text.WriteByte('\n')
+	text, err := a.readCodes(ctx, files)
+	if err != nil {
+		return err
 	}
 
-	data, parts, err := qr.JoinSet(text.String())
+	data, parts, err := qr.JoinSet(text)
 	if errors.Is(err, qr.ErrMixed) {
 		return fmt.Errorf("join: %w (give it the text for one encrypted file at a time)", err)
+	} else if errors.Is(err, qr.ErrShare) {
+		return fmt.Errorf("join: %w (use cryptically key join)", err)
 	} else if err != nil {
 		return fmt.Errorf("join: %w", err)
 	}

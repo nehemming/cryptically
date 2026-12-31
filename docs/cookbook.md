@@ -13,6 +13,7 @@ In these examples, `me_public.pem` and `me_private.pem` are your own keys, and `
 - [Check that a public key is genuine](#check-that-a-public-key-is-genuine)
 - [Keep keys in the key folder](#keep-keys-in-the-key-folder)
 - [Keep your private key in a password manager](#keep-your-private-key-in-a-password-manager)
+- [Keep your private key on paper](#keep-your-private-key-on-paper)
 
 **Files**
 
@@ -213,6 +214,59 @@ A signing key can come from any variable. Name it with `env:`, so that nothing i
 credrun add cryptically --secret MY_SIGNING_KEY=cryptically-signing-key
 credrun cryptically encrypt --key anna --sign env:MY_SIGNING_KEY notes.txt
 ```
+
+## Keep your private key on paper
+
+A private key can be split into printed sheets, to give to different people or keep in different places. You choose how many sheets there are, and how many of them are needed to rebuild the key. For example, 5 sheets of which any 3 are enough:
+
+```bash
+cryptically key split --shares 5 --needed 3 --output sheets me_private.pem
+```
+
+```text
+me_private.pem
+  made      sheets/key-234urdgh-sheet-1.png
+  made      sheets/key-234urdgh-sheet-2.png
+  made      sheets/key-234urdgh-sheet-3.png
+  made      sheets/key-234urdgh-sheet-4.png
+  made      sheets/key-234urdgh-sheet-5.png
+Any 3 of the 5 sheets rebuild the private key. Fewer cannot.
+The rebuilt key still needs its passphrase, which is not on the sheets.
+```
+
+Two sheets can be lost here, and the key can still be rebuilt. Someone who has two sheets learns nothing about the key. Without `--needed`, every sheet is required, and losing one loses the key.
+
+Use a key with a passphrase, so that the holders of the sheets cannot use the key without it. The passphrase is not on the sheets, so make sure that it is not lost either.
+
+Print each image on its own page. Write on it which key it is for, its number, and how many sheets are needed, because the image does not show these. Then delete the image files: anyone who can read enough of them has the key. A printer can also keep a copy of what it prints.
+
+### Rebuild the key
+
+From the images, in any order:
+
+```bash
+cryptically key join --output rebuilt_private.pem sheets/*.png
+```
+
+From paper, scan each code with a QR code reader, and save the text in files, such as `sheets/one.txt`. Then give those files to `key join` instead. Scan them on a device that you trust, since it sees the sheets.
+
+The rebuilt file is identical to the original. Test this before you delete the original:
+
+```bash
+cmp me_private.pem rebuilt_private.pem && echo identical
+```
+
+### Print the public key
+
+The public key is not secret, so it does not need to be split:
+
+```bash
+cryptically qr make --output codes me_public.pem
+```
+
+Rebuild it with `cryptically qr join --output me_public.pem codes/*.png`. It can also be made again from the private key, with `cryptically key public`.
+
+Do not use `qr make` for a private key. Each set of images would then contain the whole key.
 
 ## Encrypt a file for yourself
 
@@ -659,5 +713,8 @@ cryptically encrypt --key me_public.pem report.txt
 | `some codes are missing` | Scan the codes with the numbers shown |
 | `this is not a clear picture of one QR code from cryptically` | Scan the code with a QR code reader, and give its text to `qr join` |
 | `these are codes of different files` | Join the codes of one encrypted file at a time |
+| `more sheets are needed` | Add more of the sheets of this key. The message says how many are needed |
+| `these sheets cannot be used together` | Check that all of the sheets are from the same `key split`. Sheets from two splits of one key do not fit together |
+| `these are codes of a private key that was split into sheets` | Use `key join` instead of `qr join` |
 | `the file is not signed` | Ask the sender to sign the file. Without `--signer`, it is decrypted unchecked |
 | `the file is not from the expected signer` | Do not trust the file. Check that you have the right public signing key |

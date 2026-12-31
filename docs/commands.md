@@ -152,6 +152,32 @@ Changes the passphrase of a private key, in place. It asks for the new one, or r
 | `--new-passphrase-file FILE` | Read the new passphrase from a file |
 | `--no-passphrase` | Remove the passphrase |
 
+## cryptically key split
+
+`cryptically key split --shares NUMBER FILE`
+
+Splits a private key into sheets of QR codes, as PNG pictures to print. Any `--needed` of the sheets rebuild it with `key join`. Fewer say nothing about the key except its size.
+
+It works for keys of every type, and for signing keys. The key file does not change, and its passphrase is not needed: a key that has one still needs it after it is rebuilt. Before it saves any picture, it reads all of them back and rebuilds the key.
+
+A post-quantum key or a signing key has one code on each sheet. An RSA key has several, and all of the codes of a sheet have to stay together.
+
+| Option | |
+| --- | --- |
+| `-s`, `--shares NUMBER` | How many sheets to make, from 2 to 255. Required |
+| `-n`, `--needed NUMBER` | How many of them rebuild the key, from 2. The default is all of them |
+| `-o`, `--output DIRECTORY` | Where to put the pictures |
+
+## cryptically key join
+
+`cryptically key join --output FILE SHEET...`
+
+Rebuilds a private key from its sheets. Give it the PNG pictures, or text files from a QR code reader, as for [`qr join`](#cryptically-qr-join). They can be in any order. It checks that the key is right, and never replaces a file.
+
+| Option | |
+| --- | --- |
+| `-o`, `--output FILE` | The file to make for the private key, such as `me_private.pem`. Required |
+
 ## cryptically qr make
 
 `cryptically qr make FILE...`

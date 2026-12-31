@@ -120,3 +120,17 @@ A manifest and its parts are one series of codes, which starts with `CRYPTS1` in
 | 4, then the part | Size and content of a part |
 
 The last two rows repeat for every part.
+
+### Sheets of a private key
+
+Each sheet of a private key is a series of codes that starts with `CRYPTK1`. It carries this:
+
+| Size | Content |
+| --- | --- |
+| 16 | A random name for the set. All sheets of a set have the same one |
+| 1 | Number of sheets that are needed, from 2 |
+| 1 | Number of sheets in all |
+| 1 | Number of this sheet, from 1 |
+| | The share |
+
+The shares are from Shamir's secret sharing. The secret is the SHA-256 of the key file, and then the key file. Each byte of it is the constant term of a separate polynomial, whose other coefficients are random bytes. There is one term for each sheet that is needed. The share has the values of the polynomials at the number of the sheet, in the field of AES: 256 elements, with the polynomial `x^8 + x^4 + x^3 + x + 1`.

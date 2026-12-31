@@ -39,6 +39,8 @@ func commands() []command {
 			{name: "show", args: "FILE...", about: "show the type and the fingerprint of keys", run: (*App).keyShow},
 			{name: "public", args: "FILE", about: "print the public key that belongs to a private key", run: (*App).keyPublic},
 			{name: "passphrase", args: "FILE", about: "change the passphrase of a private key", run: (*App).keyPassphrase},
+			{name: "split", args: "--shares NUMBER FILE", about: "split a private key into sheets of QR codes, to print", run: (*App).keySplit},
+			{name: "join", args: "--output FILE SHEET...", about: "rebuild a private key from its sheets", run: (*App).keyJoin},
 		}},
 		{name: "qr", about: "make QR codes, and rebuild files from them", parts: []command{
 			{name: "make", args: "FILE...", about: "make pictures of QR codes for encrypted files", run: (*App).qrMake},

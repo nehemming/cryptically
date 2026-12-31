@@ -104,6 +104,7 @@ fuzz: ## Run each fuzz test for FUZZTIME
 	$(GO) test -run '^$$' -fuzz '^FuzzKeys$$' -fuzztime $(FUZZTIME) .
 	$(GO) test -run '^$$' -fuzz '^FuzzJoin$$' -fuzztime $(FUZZTIME) ./qr
 	$(GO) test -run '^$$' -fuzz '^FuzzJoinSet$$' -fuzztime $(FUZZTIME) ./qr
+	$(GO) test -run '^$$' -fuzz '^FuzzJoinShares$$' -fuzztime $(FUZZTIME) ./qr
 	$(GO) test -run '^$$' -fuzz '^FuzzReadPNG$$' -fuzztime $(FUZZTIME) ./qr
 
 .PHONY: vuln

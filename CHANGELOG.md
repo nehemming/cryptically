@@ -18,6 +18,7 @@ One program, `cryptically`, replaces `gocrypt` and `gokeygen`, and the package `
 - Patterns such as `*.txt` in place of a list of files, also on Windows.
 - QR code images of encrypted files. `qr join` rebuilds the file from the images, or from the text that a QR code reader found. Images can be resized, turned by 90, 180 or 270 degrees, or mirrored. It does not read photos.
 - One series of QR codes for a split file, which starts with the manifest.
+- `key split` and `key join`, to keep a private key on printed sheets of QR codes, of which a chosen number rebuild it.
 - SHA-256 checksums of the content, inside the file and on the screen.
 - An optional passphrase for private keys, which Argon2id and AES-256-GCM then protect, and a command to change it.
 - `--as`, to choose the name of a decrypted file.
