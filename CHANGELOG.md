@@ -13,6 +13,7 @@ One program, `cryptically`, replaces `gocrypt` and `gokeygen`, and the package `
 - Splitting, with an encrypted manifest for parts with random names.
 - Optional signatures, with Ed25519 and ML-DSA-65 together. `keygen --signing`, `encrypt --sign` and `decrypt --signer`.
 - Compression, and text files.
+- Patterns such as `*.txt` in place of a list of files, also on Windows.
 - QR code images of encrypted files. Scanning them needs a separate QR code reader. `qr join` rebuilds the file from the scanned text.
 - SHA-256 checksums of the content, inside the file and on the screen.
 - An optional passphrase for private keys, which Argon2id and AES-256-GCM then protect, and a command to change it.

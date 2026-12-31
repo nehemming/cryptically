@@ -52,7 +52,7 @@ func (a *App) encrypt(ctx context.Context, args []string) error {
 	flags.BoolVar(&options.Overwrite, "force", false, "replace files that are already there")
 	flags.shorten("force", "f")
 
-	files, err := a.parse(flags, args, 1, -1)
+	files, err := a.parseFiles(flags, args)
 	if err != nil {
 		return err
 	}
@@ -158,7 +158,7 @@ func (a *App) decrypt(ctx context.Context, args []string) error {
 	flags.BoolVar(&options.Overwrite, "force", false, "replace files that are already there")
 	flags.shorten("force", "f")
 
-	files, err := a.parse(flags, args, 1, -1)
+	files, err := a.parseFiles(flags, args)
 	if err != nil {
 		return err
 	}
@@ -306,7 +306,7 @@ func (a *App) qrMake(ctx context.Context, args []string) error {
 	output := flags.string("output", "o", "the `directory` for the pictures (default: the current one)")
 	force := flags.bool("force", "f", "replace files that are already there")
 
-	files, err := a.parse(flags, args, 1, -1)
+	files, err := a.parseFiles(flags, args)
 	if err != nil {
 		return err
 	}
@@ -377,7 +377,7 @@ func (a *App) qrJoin(ctx context.Context, args []string) error {
 	output := flags.string("output", "o", "the `file` to make, with the name that the encrypted file had")
 	force := flags.bool("force", "f", "replace a file that is already there")
 
-	files, err := a.parse(flags, args, 1, -1)
+	files, err := a.parseFiles(flags, args)
 	if err != nil {
 		return err
 	}
@@ -399,7 +399,9 @@ func (a *App) qrJoin(ctx context.Context, args []string) error {
 	}
 
 	data, err := qr.Join(text.String())
-	if err != nil {
+	if errors.Is(err, qr.ErrMixed) {
+		return fmt.Errorf("join: %w (give it the text for one encrypted file at a time)", err)
+	} else if err != nil {
 		return fmt.Errorf("join: %w", err)
 	}
 

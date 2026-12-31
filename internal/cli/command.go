@@ -5,6 +5,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -271,4 +273,35 @@ func (a *App) parse(flags *flagSet, args []string, minimum, maximum int) ([]stri
 	}
 
 	return found, nil
+}
+
+// parseFiles is like parse, for one or more files. It replaces patterns such as *.txt with the files that
+// match, because not every shell does that.
+func (a *App) parseFiles(flags *flagSet, args []string) ([]string, error) {
+	args, err := a.parse(flags, args, 1, -1)
+	if err != nil {
+		return nil, err
+	}
+
+	var files []string
+
+	for _, arg := range args {
+		files = append(files, expand(arg)...)
+	}
+
+	return files, nil
+}
+
+// expand returns the files that match a pattern. A file with exactly this name comes first, and without
+// a match this is an ordinary name, so that the error is about that.
+func expand(pattern string) []string {
+	if _, err := os.Lstat(pattern); err == nil {
+		return []string{pattern}
+	}
+
+	if found, err := filepath.Glob(pattern); err == nil && len(found) > 0 {
+		return found
+	}
+
+	return []string{pattern}
 }

@@ -2,6 +2,8 @@
 
 Options are in the POSIX and GNU style. One dash is for letters, which can be together, and two are for words: `-rzk me_public.pem` is the same as `--random --compress --key me_public.pem`. Options can be before or after the files. After `--`, everything is a file.
 
+Commands that take several files also accept patterns such as `*.txt`, in every shell and on Windows.
+
 Sizes are in bytes, or end in `K`, `M` or `G` for multiples of 1024.
 
 No command replaces a file unless you use `--force`, and `keygen` never does. Ctrl-C stops any command. It leaves no unfinished files.
@@ -133,7 +135,7 @@ The name of the file is not in the codes or the names of the pictures, and it is
 
 `cryptically qr join --output FILE TEXT...`
 
-Rebuilds the file from the text of its QR codes. cryptically does not read images, so scan them with a separate QR code reader first. Give this command the text files that have the result, or `-` for standard input. The codes can be in any order and more than once, with other text between them. It says which are missing.
+Rebuilds the file from the text of its QR codes. cryptically does not read images, so scan them with a separate QR code reader first. Give this command the text files that have the result, such as `scans/*.txt`, or `-` for standard input. The codes can be in any order and more than once, with other text between them. It says which are missing.
 
 | Option | |
 | --- | --- |

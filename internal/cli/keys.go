@@ -203,7 +203,7 @@ func (a *App) keyShow(ctx context.Context, args []string) error {
 	flags := newFlags("key show")
 	file := passphraseFlag(flags)
 
-	paths, err := a.parse(flags, args, 1, -1)
+	paths, err := a.parseFiles(flags, args)
 	if err != nil {
 		return err
 	}

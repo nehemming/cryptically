@@ -94,7 +94,7 @@ func sameSet(a, b []string) bool {
 func TestLinks(t *testing.T) {
 	link := regexp.MustCompile(`\]\(([^)#:]+)(?:#[^)]*)?\)`)
 
-	for _, name := range []string{"README.md", "CONTRIBUTING.md", "SECURITY.md", "docs/commands.md", "docs/configuration.md", "docs/format.md", "docs/security.md"} {
+	for _, name := range []string{"README.md", "CONTRIBUTING.md", "SECURITY.md", "docs/commands.md", "docs/cookbook.md", "docs/configuration.md", "docs/format.md", "docs/security.md"} {
 		for _, match := range link.FindAllStringSubmatch(readDoc(t, name), -1) {
 			if _, err := os.Stat(filepath.Join("..", "..", filepath.Dir(name), match[1])); err != nil {
 				t.Errorf("%s: %v", name, err)

@@ -48,6 +48,63 @@ func TestQRCycle(t *testing.T) {
 	}
 }
 
+// TestPatterns gives patterns that the shell did not replace, as on Windows.
+func TestPatterns(t *testing.T) {
+	p := start(t)
+	p.run(0, "keygen", "me")
+	p.write("a.txt", "a")
+	p.write("b.txt", "b")
+
+	files := made(p.run(0, "encrypt", "-k", "me_public.pem", "*.txt"))
+	if strings.Join(files, " ") != "a.txt.encoded b.txt.encoded" {
+		t.Errorf("got %q", files)
+	}
+
+	if got := made(p.run(0, "decrypt", "-f", "-k", "me_private.pem", "?.txt.encoded")); strings.Join(got, " ") != "a.txt b.txt" {
+		t.Errorf("got %q", got)
+	}
+
+	if got := p.run(0, "key", "show", "me_*.pem"); strings.Count(got, "SHA256:") != 2 {
+		t.Errorf("got %s", got)
+	}
+
+	// Each code is in a file of its own, and in another order than its number.
+	content := strings.Repeat("content", 300)
+
+	texts, err := qr.Split([]byte(content))
+	if err != nil || len(texts) != 4 {
+		t.Fatal(len(texts), err)
+	}
+
+	for i, name := range []string{"scan-3", "scan-1", "scan-4", "scan-2"} {
+		p.write(name, "found: "+texts[i]+"\n")
+	}
+
+	p.run(0, "qr", "join", "-o", "joined", "scan-*")
+
+	if p.read("joined") != content {
+		t.Errorf("got %q", p.read("joined"))
+	}
+
+	others, err := qr.Split([]byte("another file"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p.write("scan-5", others[0])
+	p.run(1, "qr", "join", "-o", "mixed", "scan-*")
+	p.wantError("one encrypted file at a time")
+	p.run(1, "qr", "join", "-o", "none", "nothing-*")
+	p.wantError("nothing-*")
+
+	// A name that looks like a pattern is a name first.
+	p.write("[ab].txt", "brackets")
+
+	if got := made(p.run(0, "encrypt", "-k", "me_public.pem", "[ab].txt")); len(got) != 1 || got[0] != "[ab].txt.encoded" {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestNoSecondChance(t *testing.T) {
 	p := start(t)
 	p.write("scan", "x")

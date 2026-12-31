@@ -15,7 +15,7 @@ To receive encrypted files from someone, send them your public key. For files of
 - AES-256-GCM encryption, which also detects any change to an encrypted file
 - Optional passphrase for private keys
 - Optional signatures, which show who encrypted a file
-- Random file names, compression, and splitting into parts
+- Compression, random file names, and splitting into parts
 - QR code images of encrypted files
 
 ## Install
@@ -76,7 +76,9 @@ The encrypted copy is called `notes.txt.encoded`, and the original stays as it w
 cryptically decrypt --key me_private.pem notes.txt.encoded
 ```
 
-The decrypted `notes.txt` is saved in the current directory. An existing file with the same name is never overwritten unless you add `--force`. To save the result somewhere else, use `--output DIRECTORY`.
+The decrypted `notes.txt` is saved in the current directory. An existing file with the same name is never overwritten unless you add `--force`. To save the result in another directory that already exists, use `--output DIRECTORY`.
+
+The [cookbook](docs/cookbook.md) has examples for many more tasks.
 
 ## File names
 
@@ -145,6 +147,16 @@ cryptically key show me_public.pem
 
 Ask the owner to do the same, and compare the results by phone or in person. Public signing keys should be checked in the same way.
 
+## Compress a file
+
+Text, logs and similar files can be compressed as they are encrypted:
+
+```bash
+cryptically encrypt --key me_public.pem --compress server.log
+```
+
+Decryption needs no extra option. Photos, videos and zip files are compressed already, so there is little to gain with those.
+
 ## Split a file
 
 Large files can be divided into parts, here of at most 10 MB each:
@@ -159,25 +171,43 @@ The parts are numbered: `video.mp4-001.encoded`, `video.mp4-002.encoded` and so 
 cryptically decrypt --key me_private.pem video.mp4-001.encoded
 ```
 
-Adding `--random` gives every part a random name, which hides their order. An extra encrypted file, the manifest, records that order and is required for decryption. Look for the line marked `manifest` in the output, and pass that file to `decrypt`.
+### The manifest
+
+With `--random` as well, every part has a random name, and nothing shows which comes first. An extra file, called the manifest, is then created. It lists the parts in order and holds a secret needed to decrypt them. Like the parts, it is encrypted and has a random name:
+
+```bash
+cryptically encrypt --key me_public.pem --split 10M --random --output parts video.mp4
+```
+
+```text
+  made      parts/d4b1001185e74ddd0028c26a3beccc12.encoded
+  made      parts/4d8ba027c61c2e83484ce94696d469da.encoded
+  manifest  parts/1edeaae87eb6dc83accbc0a8fa50e1a4.encoded (decrypt this one, with all of the others beside it)
+```
+
+Keep the manifest and the parts together in one directory, and decrypt the manifest to restore the original file:
+
+```bash
+cryptically decrypt --key me_private.pem parts/1edeaae87eb6dc83accbc0a8fa50e1a4.encoded
+```
 
 ## Create QR codes
 
-An encrypted file can be turned into QR codes, for example to carry it from a computer with no network connection. Encrypt the file first, because the codes themselves add no protection:
+A small encrypted file can be turned into QR codes, to move it with a camera instead of a network. Encrypt the file first, because the codes themselves add no protection:
 
 ```bash
-cryptically qr make notes.txt.encoded
+cryptically qr make --output codes notes.txt.encoded
 ```
 
 Every 600 bytes becomes one PNG image.
 
-Reading the images requires a separate QR code reader, as cryptically does not include one. Save the text from the reader in a file such as `scan.txt`, with the codes in any order, and rebuild the encrypted file from it:
+cryptically does not read images. To get the file back, scan each image with a QR code reader and save the text it shows in a text file. Use one text file for each code, with any names you like. Then join them:
 
 ```bash
-cryptically qr join --output notes.txt.encoded scan.txt
+cryptically qr join --output notes.txt.encoded scans/*.txt
 ```
 
-Use the original name of the encrypted file here, since decryption depends on it.
+The codes contain their own numbers, so they are put in the right order automatically. Give the output the name that the encrypted file had, since decryption depends on it. The [cookbook](docs/cookbook.md#rebuild-a-file-from-qr-codes) shows each step.
 
 ## Limits
 
@@ -226,6 +256,7 @@ For data that is not in a file, use `NewWriter` and `NewReader`. QR code images 
 
 ## Documentation
 
+- [Cookbook](docs/cookbook.md): worked examples for common tasks
 - [Commands](docs/commands.md): every command and option
 - [Configuration](docs/configuration.md): changing the default settings
 - [Security](docs/security.md): protections and limits
