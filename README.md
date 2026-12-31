@@ -1,30 +1,30 @@
 # cryptically
 
-cryptically is a command-line program that encrypts and decrypts files. It supports post-quantum cryptography. It runs on macOS, Linux and Windows, and can also be used as a Go library.
+cryptically is a command-line program for encrypting and decrypting files, with support for post-quantum cryptography. The same code runs on macOS, Linux and Windows, and is also available as a library for Go programs.
 
-cryptically uses public key encryption, which works with a pair of keys. Each key is a file:
+Files are encrypted with one key and decrypted with another. The two are created together, as a pair:
 
-- The **public key** encrypts files. It is not secret, so you can give it to other people.
-- The **private key** decrypts files that were encrypted with the matching public key. It must be kept secret. Anyone who has the private key, and its passphrase if it has one, can decrypt those files.
+- The **public key** encrypts. You can share it freely.
+- The **private key** decrypts, and must be kept secret. Anyone who obtains it, along with its passphrase if it has one, can decrypt your files.
 
-To receive encrypted files, you create a key pair and give the public key to the sender. To encrypt files for your own use, you use your own public key.
+To receive encrypted files from someone, send them your public key. For files of your own, use your own public key.
 
-No outside expert has audited this program.
+No outside expert has audited the program.
 
 ## Features
 
-- Encrypts file content with AES-256-GCM, a standard cipher that also detects changes to the encrypted data.
-- Creates post-quantum keys by default, or RSA keys with 4096 bits if you use `--type rsa`. RSA keys do not protect against quantum computers.
-- Protects private keys with a passphrase.
-- Can sign a file, so that the receiver can check who encrypted it. Signatures combine a post-quantum method, ML-DSA-65, with Ed25519.
-- Can give encrypted files random names, compress them, and split them into parts.
-- Can convert an encrypted file to QR codes, and rebuild the file from the scanned text.
+- Post-quantum keys by default, with RSA as an option
+- AES-256-GCM encryption, which also detects any change to an encrypted file
+- Private keys protected by a passphrase
+- Optional signatures, which show who encrypted a file
+- Random file names, compression, and splitting into parts
+- Conversion to QR codes and back
 
 ## Install
 
 ### Build from source
 
-You need Git, Make and [Go](https://go.dev/dl/) 1.27 or later. The repository is private, so you also need a GitHub account that has access to it.
+You need Git, Make, [Go](https://go.dev/dl/) 1.27 or later, and a GitHub account with access to this private repository.
 
 ```bash
 git clone https://github.com/nehemming/cryptically.git
@@ -32,11 +32,11 @@ cd cryptically
 make install
 ```
 
-This builds the program and puts it in Go's `bin` directory, which is `~/go/bin` unless you changed it. To run `cryptically` without typing the full path, that directory must be in your `PATH`.
+The program is installed in Go's `bin` directory, normally `~/go/bin`. Add that directory to your `PATH` if it is not already there.
 
 ### Download a release
 
-When a version has been released, the [releases page](https://github.com/nehemming/cryptically/releases) has a ready-built program for each system. Download the program for your computer, and the file `SHA256SUMS` from the same release, into the same directory. `SHA256SUMS` lists the correct checksum of each program. Check the program before you run it.
+No version has been released yet. Once one is, the [releases page](https://github.com/nehemming/cryptically/releases) will have a ready-built program for each system. Download the one for your computer together with `SHA256SUMS`, which lists the correct checksum of each program, and save both in the same directory. Before running the program, compare it with that list.
 
 On macOS:
 
@@ -50,9 +50,9 @@ On Linux:
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-On macOS and Linux, you then need to make the file executable with `chmod +x`. The macOS program is not signed by Apple, so macOS shows a warning about it if you downloaded it with a browser.
+On both systems, make the file executable with `chmod +x` before you run it. Apple has not signed the macOS version, so expect a warning if you downloaded it with a browser.
 
-The [security guide](docs/security.md#is-this-copy-the-real-one) describes other ways to check a download.
+Other ways to check a download are described in the [security guide](docs/security.md#is-this-copy-the-real-one).
 
 ## Encrypt and decrypt a file
 
@@ -62,14 +62,14 @@ The [security guide](docs/security.md#is-this-copy-the-real-one) describes other
 cryptically keygen me
 ```
 
-This asks for a new passphrase of at least 12 characters, and creates two files in the current directory:
+Choose a passphrase of at least 12 characters when asked. Two files then appear in the current directory:
 
 | File | Contents |
 | --- | --- |
-| `me_public.pem` | The public key. Give this to people who will encrypt files for you |
-| `me_private.pem` | The private key, encrypted with your passphrase. Keep this secret |
+| `me_public.pem` | The public key, to give to anyone who will encrypt files for you |
+| `me_private.pem` | The private key, encrypted with your passphrase |
 
-Keep a backup of the private key, and remember its passphrase. If you lose either one, files that were encrypted with the public key cannot be decrypted.
+Back up the private key and remember the passphrase. Without both, your encrypted files cannot be recovered.
 
 ### 2. Encrypt a file
 
@@ -77,7 +77,7 @@ Keep a backup of the private key, and remember its passphrase. If you lose eithe
 cryptically encrypt --key me_public.pem notes.txt
 ```
 
-This creates `notes.txt.encoded`, and does not change `notes.txt`. It needs only the public key, so the sender does not need your private key or your passphrase.
+The encrypted copy is called `notes.txt.encoded`, and the original stays as it was. Only the public key is needed for this step, so other people can encrypt files for you without knowing your passphrase.
 
 ### 3. Decrypt the file
 
@@ -85,114 +85,112 @@ This creates `notes.txt.encoded`, and does not change `notes.txt`. It needs only
 cryptically decrypt --key me_private.pem notes.txt.encoded
 ```
 
-This asks for the passphrase, and creates `notes.txt` in the current directory. If `notes.txt` already exists, the command stops with an error. To put the file in another directory, add `--output DIRECTORY`. To replace the existing file, add `--force`.
+Once you enter the passphrase, `notes.txt` is restored to the current directory. An existing file with the same name is never overwritten unless you add `--force`. To save the result somewhere else, use `--output DIRECTORY`.
 
 ## File names
 
-An encrypted file can be decrypted only with the name it had when it was created. The name is part of the encryption. If `notes.txt.encoded` was renamed to `file.dat`, give the original name:
+The name of an encrypted file is part of its encryption, so decryption fails if the file has been renamed. When that happens, supply the original name:
 
 ```bash
 cryptically decrypt --key me_private.pem --name notes.txt.encoded file.dat
 ```
 
-By default, the name of the encrypted file includes the name of the original file. Use `--random` to create a random name instead:
+Names normally reveal what was encrypted: `notes.txt` becomes `notes.txt.encoded`. For a random name, such as `6fa7c612c5eca03bb07fe64965841c3d.encoded`, use `--random`:
 
 ```bash
 cryptically encrypt --key me_public.pem --random notes.txt
 ```
 
-This creates a file such as `6fa7c612c5eca03bb07fe64965841c3d.encoded`. The original name is stored encrypted inside it, and is restored when the file is decrypted.
+Decrypting the file brings back the name `notes.txt`, which is stored inside in encrypted form.
 
-A random name can add protection. If you rename the encrypted file before you send it, and send the random name separately, then someone who has the file and the private key still cannot decrypt it without the random name. If you lose the random name, you cannot decrypt the file either.
+Random names can also act as a second secret. Rename the encrypted file before sending it, then send the random name separately. Even with the private key, the file cannot be decrypted until that name is known. Keep a record of it, because a lost name cannot be recovered.
 
 ## Check who sent a file
 
-Anyone who has your public key can encrypt a file with it. Decrypting a file successfully therefore does not tell you who sent it. There are two ways to check.
+Anyone with your public key can encrypt a file for you, so successful decryption does not prove who sent it. You can check in two ways.
 
 ### Compare checksums
 
-`encrypt` and `decrypt` both print the SHA-256 checksum of the original file. This is a value calculated from the content. If the content is different, the checksum is different. Ask the sender for their checksum by another route, such as a phone call, and compare it with yours.
+A checksum is a value calculated from the content of a file, and changes if the content does. Both `encrypt` and `decrypt` print the SHA-256 checksum of the original. Ask the sender for theirs by another route, such as a phone call, and make sure the two match.
 
 ### Use a signature
 
-The sender creates a second key pair, which is used only for signatures:
+Signing needs a separate key pair, which the sender creates once:
 
 ```bash
 cryptically keygen --signing anna
 ```
 
-This creates `anna_signing_private.pem`, which the sender keeps secret, and `anna_signing_public.pem`, which the sender gives to you. The sender then signs the file while encrypting it:
+Anna keeps `anna_signing_private.pem` secret and gives you `anna_signing_public.pem`. To send you a signed file, Anna runs:
 
 ```bash
 cryptically encrypt --key me_public.pem --sign anna_signing_private.pem notes.txt
 ```
 
-You decrypt it with `--signer` and the sender's public signing key:
+Give the public signing key when you decrypt:
 
 ```bash
 cryptically decrypt --key me_private.pem --signer anna_signing_public.pem notes.txt.encoded
 ```
 
-If the file was not signed with the matching private signing key, or was signed for a different receiver, the command fails and does not write the decrypted file.
+Unless Anna signed that file for you, decryption fails and nothing is saved.
 
-Signatures are optional. A file without a signature contains no information about who encrypted it. In a signed file, the signature is encrypted with the content, so it can be read only by decrypting the file. Anyone who decrypts it can show the signature to other people as proof of who signed it.
+Without a signature, an encrypted file contains nothing that identifies the sender. With one, the sender's identity stays hidden until the file is decrypted. After that, the receiver can prove to others who signed it.
 
-### Check that a public key is genuine
+### Check a public key
 
-If someone replaces a public key before it reaches you, files that you encrypt with it can be decrypted by them and not by the person you intended. A public signing key can be replaced in the same way. To check a key, show its fingerprint, which is a short value calculated from the key:
+Someone could replace a public key on its way to you with one of their own, and then read what you encrypt with it. To guard against this, display the key's fingerprint, a short value that identifies it:
 
 ```bash
 cryptically key show me_public.pem
 ```
 
-Compare it with the fingerprint that the owner of the key sees, by another route such as a phone call.
+Ask the owner to do the same, and compare the results by phone or in person. Public signing keys should be checked in the same way.
 
 ## Split a file
 
-This splits the encrypted file into parts of at most 10 MB:
+Large files can be divided into parts, here of at most 10 MB each:
 
 ```bash
 cryptically encrypt --key me_public.pem --split 10M video.mp4
 ```
 
-The parts are named `video.mp4-001.encoded`, `video.mp4-002.encoded` and so on. To decrypt them, put all of the parts in one directory and give the name of any one of them:
+The parts are numbered: `video.mp4-001.encoded`, `video.mp4-002.encoded` and so on. Put them all in one directory, then decrypt any one of them to restore the whole file:
 
 ```bash
 cryptically decrypt --key me_private.pem video.mp4-001.encoded
 ```
 
-With `--random`, each part has a random name, so the names do not show the order. The command then also creates a manifest, which is an encrypted file that lists the parts in order. The parts cannot be decrypted without the manifest. The command prints which file is the manifest, and that is the file to give to `decrypt`.
+Adding `--random` gives every part a random name, which hides their order. An extra encrypted file, the manifest, records that order and is required for decryption. Look for the line marked `manifest` in the output, and pass that file to `decrypt`.
 
 ## Use QR codes
 
-QR codes can move a file to or from a computer that has no network connection. This creates one PNG image for every 600 bytes of the file:
+Files can be carried to or from a computer with no network connection as QR codes. Encrypt the file first, because the codes themselves add no protection:
 
 ```bash
 cryptically qr make notes.txt.encoded
 ```
 
-This command does not encrypt. Use it on a file that is already encrypted.
-
-To rebuild the file, scan the images with any QR code reader and save the text to a file, such as `scan.txt`. The codes can be in any order. Then run:
+Every 600 bytes becomes one PNG image. Scan the images in any order with a QR code reader, save the text in a file such as `scan.txt`, and rebuild the encrypted file:
 
 ```bash
 cryptically qr join --output notes.txt.encoded scan.txt
 ```
 
-Give the rebuilt file the same name as the encrypted file, because the name is needed to decrypt it.
+Use the original name of the encrypted file here, since decryption depends on it.
 
 ## Limits
 
-- It does not hide that a file is encrypted. Encrypted data looks random, and software can detect that.
-- It does not hide the approximate size of the original file.
-- It does not delete the original file after encrypting it.
-- It cannot protect files on a computer that is controlled by malware.
+- Encrypted files look like random data, so software can tell that they are encrypted.
+- The size of an encrypted file gives away the approximate size of the original.
+- Originals are not deleted after encryption.
+- Malware on your computer can read files before they are encrypted or after they are decrypted.
 
-The [security guide](docs/security.md) describes these limits, and what the program does protect against.
+More detail is in the [security guide](docs/security.md).
 
 ## Replace gocrypt and gokeygen
 
-Earlier versions of this repository contained two programs, `gocrypt` and `gokeygen`. cryptically replaces both. It can read the keys and encrypted files that they made, but it does not create files in the old format.
+cryptically replaces `gocrypt` and `gokeygen`, the two programs that this repository used to contain. Keys and encrypted files made by either one still work, but new files are always written in the new format.
 
 | Old command | New command |
 | --- | --- |
@@ -200,12 +198,12 @@ Earlier versions of this repository contained two programs, `gocrypt` and `gokey
 | `gocrypt -random -prefix H -key K encode F DIR` | `cryptically encrypt --random --prefix H --key K --output DIR F` |
 | `gocrypt -key K decode F DIR` | `cryptically decrypt --key K --output DIR F` |
 
-Two features were removed:
+Two features have been removed:
 
-- `-P`, which took the passphrase as part of the command. Other programs on the computer could read it, and the shell saved it in its history. Use `--passphrase-file FILE` or the environment variable `CRYPTICALLY_PASSPHRASE` instead.
-- `encode` without a key, which did not encrypt the file. `cryptically decrypt` without `--key` can still read those files.
+- `-P`, which took the passphrase as part of the command, where other programs could see it and the shell kept it in its history. Use `--passphrase-file FILE` or the environment variable `CRYPTICALLY_PASSPHRASE` instead.
+- `encode` without a key, which left the content unencrypted. To read a file made that way, run `cryptically decrypt` without `--key`.
 
-`gokeygen` protected private keys with 3DES and MD5, which are weak by current standards. This command replaces that protection. You can enter the same passphrase or a new one:
+Private keys from `gokeygen` are protected with 3DES and MD5, both weak by current standards. Upgrade the protection of an old key with this command, choosing a new passphrase or entering the same one again:
 
 ```bash
 cryptically key passphrase old_private.pem
@@ -213,7 +211,7 @@ cryptically key passphrase old_private.pem
 
 ## Use it as a Go library
 
-This encrypts `notes.txt`. `data` is the content of a public key file:
+Here, `data` holds the content of a public key file:
 
 ```go
 key, err := cryptically.ParsePublicKey(data)
@@ -224,15 +222,15 @@ if err != nil {
 result, err := cryptically.EncryptFile(ctx, "notes.txt", key, cryptically.EncryptOptions{})
 ```
 
-`NewWriter` and `NewReader` encrypt and decrypt data that is not in a file. The package `qr` creates and reads the text of QR codes. For the full reference, run `go doc -all github.com/nehemming/cryptically`.
+For data that is not in a file, use `NewWriter` and `NewReader`. QR codes have their own package, `qr`. Run `go doc -all github.com/nehemming/cryptically` for the full reference.
 
 ## Documentation
 
 - [Commands](docs/commands.md): every command and option
-- [Configuration](docs/configuration.md): how to change the default settings
-- [Security](docs/security.md): what the program protects, how, and its limits
-- [File format](docs/format.md): the exact layout of encrypted files and keys
-- [Contributing](CONTRIBUTING.md): how to change and release the program
+- [Configuration](docs/configuration.md): changing the default settings
+- [Security](docs/security.md): protections and limits
+- [File format](docs/format.md): the layout of encrypted files and keys
+- [Contributing](CONTRIBUTING.md): development and releases
 
 ## License
 
