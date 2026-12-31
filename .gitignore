@@ -1,36 +1,17 @@
-report.xml
 .DS_Store
-
-gocrypt/gocrypt
-gokeygen/gokeygen
-
-/workdir
-/tmp
-/tools/bin
-tmp/
-
-# Compiled Object files, Static and Dynamic libs (Shared Objects)
-*.o
-*.a
-*.so
-*.pem
-
-# Folders
-_obj
-_test
-
-# Architecture specific extensions/prefixes
-*.[568vq]
-[568vq].out
-
-*.cgo1.go
-*.cgo2.c
-_cgo_defun.c
-_cgo_gotypes.go
-_cgo_export.*
-
-_testmain.go
-
-*.exe
-*.test
+.idea/
+.vscode/
+*.out
 *.prof
+*.test
+# Built program
+/cryptically
+/bin/
+/dist/
+# Keys and encrypted files. Those for tests are in testdata.
+*.pem
+*.encoded
+!/testdata/**
+# Secrets
+.env
+.env.*

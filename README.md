@@ -1,74 +1,111 @@
-# Cryptically
-This is a light weight collection of public key cryptography command line tools and packages written in GO to encrypt files into text files.   
+# cryptically
 
-## Getting Started
-The commands can be installed using the commands below:-
+**Encrypt a file so that only one person can read it, and send it without drawing attention to it.**
 
-> go install github.com/nehemming/cryptically/gokeygen@master
-> go install github.com/nehemming/cryptically/gocrypto@master
+cryptically makes key pairs, and encrypts files with them. It is one program with no other parts to install, for macOS, Linux and Windows, and a [Go package](#use-it-in-a-go-program).
 
-## How does it work?
+- **Post-quantum by default.** Keys combine ML-KEM-768 with X25519, so they are safe unless both are broken. RSA is there for systems that need it.
+- **The name is a second secret.** An encrypted file cannot be decrypted without the name it was made with. Use a random name, rename the file, and send the name another way.
+- **Every change is noticed.** AES-256-GCM protects every part of a file, and a SHA-256 checksum of the original is inside.
+- **It can be split.** Send the parts separately. With random names, nothing can be decrypted without the encrypted manifest.
+- **It can become QR codes**, for a computer that has no connection.
 
-The tool set uses public key encryption to encode files into  *privacy enhanced mail* formatted text files.
+## Start
 
-* gokeygen - creates public private key pairs.
-* gocrypt  - encodes or decodes files into opaque text files.
+Make a key pair. It asks for a passphrase for the private key:
 
-### gokeygen
-Creates RSA public private key pairs.  
+```bash
+cryptically keygen me
+```
 
-> gokeygen keyPairName(s)
+Give `me_public.pem` to whoever will send you files. Keep `me_private.pem`, and a copy of it: without it, nobody can decrypt your files.
 
-The private key can be protected with a password.
- * -p reads the passphrase from stdin
- * -P phrase allows it to be passed on the command line (less secure as will remain in bash history etc.)
+They encrypt with your public key:
 
-#### gokeygen Example
+```bash
+cryptically encrypt --key me_public.pem --random notes.txt
+```
 
-> gokeygen -P secret key
+You decrypt with your private key:
 
-This creates key_private.pem and key_public.pem with a passphrase of "secret"
+```bash
+cryptically decrypt --key me_private.pem 6fa7c612c5eca03bb07fe64965841c3d.encoded
+```
 
-### gocrypt
-Encodes and decodes files.
+Both of them print the SHA-256 checksum of `notes.txt`. **Compare it with the sender in another way, such as by phone.** Anyone with your public key can encrypt a file for you, so this is what proves that it is the sender's.
 
- * Can be used to encode a file into plain text blocks without any key (low security)
- * Can be used to encrypt and decrypt a file(s) using a public / private key pair.
- * The -random switch renames the file with a random name.  This hides the original file name.
- * Files must be decrypted with the filename output by the encoder - if the file is renamed it will not decrypt.
- * Encrypted files by default get the extension ".encoded" this can be chnaged with the -ext option.  Beaware it will silently overwitre the source file if they have the same extension and direcotry.
- * The -P option can be used to pass in the private decryption passphrase on the command line.
+## More that it can do
 
-> gocrypt [options] decode|encode files directory
+```bash
+# Compress, and split into parts of at most 10 MB with random names
+cryptically encrypt -k me_public.pem --compress --random --split 10M big.tar
 
-#### gocrypt Example
+# Show a secret without writing it to the disk
+cryptically decrypt -k me_private.pem --stdout FILE.encoded
 
-> gocrypt -random -prefix H -key key_public.pem encode plaintext.txt .
+# Decrypt a file that was renamed
+cryptically decrypt -k me_private.pem --name 6fa7c612c5eca03bb07fe64965841c3d holiday.jpg
 
-Creates something like 
+# Make QR codes, and make the file again from the text that a QR reader found
+cryptically qr make FILE.encoded
+cryptically qr join --output FILE.encoded scan.txt
 
-HAB239845DFE.encoded
+# Compare a key with its owner
+cryptically key show me_public.pem
+```
 
-To decode
+## Install
 
-> gocrypt -P secret -key key_public.pem decode HAB239845DFE.encoded .
+With Go 1.27 or later:
+
+```bash
+go install github.com/nehemming/cryptically/cmd/cryptically@latest
+```
+
+Or download the program for your computer from the [releases](https://github.com/nehemming/cryptically/releases), and compare it with `SHA256SUMS` from the same release:
+
+```bash
+shasum -a 256 --check --ignore-missing SHA256SUMS
+```
+
+Do this before you run it, because a program that was tampered with could say anything about itself. [Security](docs/security.md#is-this-copy-the-real-one) has more ways to check.
+
+## From gocrypt and gokeygen
+
+This replaces both. It reads their keys and their files, and does not write their format.
+
+| Before | Now |
+| --- | --- |
+| `gokeygen -p key` | `cryptically keygen --type rsa key`, or leave out the type for a post-quantum key |
+| `gocrypt -random -prefix H -key K encode F DIR` | `cryptically encrypt --random --prefix H --key K --output DIR F` |
+| `gocrypt -key K decode F DIR` | `cryptically decrypt --key K --output DIR F` |
+| `-P phrase` | `--passphrase-file FILE`, or `CRYPTICALLY_PASSPHRASE`. A phrase in a command is visible to other programs, and stays in the history of the shell |
+| `encode` without a key | Gone, because it did not encrypt. `decrypt` without a key still reads those files |
+
+gokeygen protected private keys with 3DES and MD5, which are weak. Replace that, with the same passphrase or a new one:
+
+```bash
+cryptically key passphrase old_private.pem
+```
+
+## Use it in a Go program
+
+```go
+key, err := cryptically.ParsePublicKey(data)
+// ...
+result, err := cryptically.EncryptFile(ctx, "notes.txt", key, cryptically.EncryptOptions{Random: true})
+```
+
+`NewWriter` and `NewReader` do the same for any stream, and package `qr` makes and joins QR codes. See `go doc github.com/nehemming/cryptically`.
+
+## Read more
+
+- [Commands](docs/commands.md)
+- [Configuration](docs/configuration.md)
+- [Security: what this protects, and what it cannot](docs/security.md)
+- [The file format](docs/format.md)
+- [Contributing](CONTRIBUTING.md)
 
 ## License
 
-This repository is offered under a MIT license.
-
-it also imports github.com/howeyc/gopass which has its own license.  
-
-## Contribution
-If any flaws, security holes or spelling mistakes are spotted we would be very happy to accept help fixing. 
-
-
-## Disclaimer
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
-WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
-MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
-ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
-WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
-ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
-OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-
+[MIT](LICENSE)
