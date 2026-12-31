@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -153,26 +154,51 @@ func TestChunksCannotMove(t *testing.T) {
 	}
 }
 
-func TestFilesLookDifferent(t *testing.T) {
+// TestChunksOfOtherFile puts a chunk from another file in the same place. The key, the name and the
+// content of the files are the same.
+func TestChunksOfOtherFile(t *testing.T) {
+	const chunk = 64<<10 + 16
+
 	key := keys()[cryptically.PostQuantum]
-	options := cryptically.WriterOptions{BoundName: "n", FileName: "secret.txt"}
-	first, second := seal(t, key.Public(), []byte("content"), options), seal(t, key.Public(), []byte("content"), options)
+	options := cryptically.WriterOptions{FileName: "f"}
+	first, second := seal(t, key.Public(), make([]byte, 200<<10), options), seal(t, key.Public(), make([]byte, 200<<10), options)
 
-	same := 0
+	for number := range 4 {
+		from := 32 + 1120 + 32 + number*chunk
+		to := min(from+chunk, len(first))
+		mixed := slices.Concat(first[:from], second[from:to], first[to:])
 
-	for i := range first {
-		if first[i] == second[i] {
-			same++
+		if _, err := open(mixed, key, cryptically.ReaderOptions{}); !errors.Is(err, cryptically.ErrDamaged) {
+			t.Errorf("chunk %d: got %v", number, err)
 		}
 	}
+}
 
-	// By chance, one byte in 256 is the same.
-	if same > len(first)/32 {
-		t.Errorf("%d of %d bytes are the same", same, len(first))
-	}
+// TestFilesLookDifferent encrypts the same content twice, with the same key and name.
+func TestFilesLookDifferent(t *testing.T) {
+	options := cryptically.WriterOptions{BoundName: "n", FileName: "secret.txt"}
 
-	if bytes.Contains(first, []byte("secret")) || bytes.Contains(bytes.ToLower(first), []byte("crypt")) {
-		t.Error("the file has readable text in it")
+	for kind, key := range keys() {
+		for _, content := range [][]byte{nil, []byte("content"), make([]byte, 200<<10)} {
+			first, second := seal(t, key.Public(), content, options), seal(t, key.Public(), content, options)
+
+			same := 0
+
+			for i := range first {
+				if first[i] == second[i] {
+					same++
+				}
+			}
+
+			// By chance, one byte in 256 is the same.
+			if same > len(first)/32 {
+				t.Errorf("%s, %d bytes: %d of %d are the same", kind, len(content), same, len(first))
+			}
+
+			if bytes.Contains(first, []byte("secret")) || bytes.Contains(bytes.ToLower(first), []byte("cryptically")) {
+				t.Errorf("%s, %d bytes: the file has readable text in it", kind, len(content))
+			}
+		}
 	}
 }
 

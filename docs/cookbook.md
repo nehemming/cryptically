@@ -427,7 +427,7 @@ The manifest looks like every other part, so make a note of its name. To decrypt
 cryptically decrypt --key me_private.pem --output received parts/1edeaae87eb6dc83accbc0a8fa50e1a4.encoded
 ```
 
-If you do not know which file is the manifest, name them all. The program finds it:
+If you do not know which file is the manifest, name them all, in any order. The program finds the manifest and uses it to put the parts in the right order:
 
 ```bash
 cryptically decrypt --key me_private.pem --output received parts/*.encoded

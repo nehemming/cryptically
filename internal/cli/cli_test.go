@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -198,6 +201,41 @@ func TestSplitInAnyOrder(t *testing.T) {
 
 	p.run(1, "decrypt", "-f", "-k", "me_private.pem", files[0])
 	p.wantError("manifest")
+}
+
+// TestShuffledParts gives the parts of a split file in many orders, and checks the content each time.
+func TestShuffledParts(t *testing.T) {
+	p := start(t)
+	p.run(0, "keygen", "me")
+
+	var content strings.Builder
+	for i := range 4000 {
+		fmt.Fprintln(&content, "line", i) // no two parts have the same content
+	}
+
+	p.write("a", content.String())
+
+	for _, options := range [][]string{{"-r"}, {"-r", "-t"}, {}, {"-t"}} {
+		directory := t.TempDir()
+		files := made(p.run(0, append([]string{"encrypt", "-k", "me_public.pem", "-s", "5K", "-o", directory, "a"}, options...)...))
+
+		if len(files) < 8 {
+			t.Fatalf("%v: only %d files", options, len(files))
+		}
+
+		slices.Reverse(files)
+
+		for range 10 {
+			output := t.TempDir()
+			p.run(0, append([]string{"decrypt", "-k", "me_private.pem", "-o", output}, files...)...)
+
+			if got, err := os.ReadFile(filepath.Join(output, "a")); err != nil || string(got) != content.String() {
+				t.Fatalf("%v, %v: got %d bytes, %v", options, files, len(got), err)
+			}
+
+			rand.Shuffle(len(files), func(i, j int) { files[i], files[j] = files[j], files[i] })
+		}
+	}
 }
 
 func TestStandardStreams(t *testing.T) {

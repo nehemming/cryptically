@@ -45,6 +45,16 @@ Each file has a new AES-256 key that is never used again. The public key protect
 
 All of the cryptography is from Go's standard library, except Argon2id, which is from the Go team's `golang.org/x/crypto`. None of it is written here.
 
+### Repeated content
+
+Encrypting the same content twice, with the same key and name, gives two different files. Each has a new random secret and salt, so nobody can encrypt a guess with your public key and compare the result with a file. Only the size can be compared.
+
+### Changed chunks
+
+The number of each chunk, and whether it is the last, are part of its encryption, and every file has its own key. A chunk that was changed, moved, repeated, left out or taken from another file is refused. The SHA-256 checksum at the end covers all of the content.
+
+Someone who can decrypt a file has its content, and can encrypt a changed copy as a new file. Only a [signature](#signatures) shows that the sender did not make that copy.
+
 ### Names
 
 A random name has 128 random bits. It is a second secret only if an attacker does not have it, and a file normally carries its own name. So rename the file, and send the name another way. The ordinary name of a file adds little, because it can be guessed.
