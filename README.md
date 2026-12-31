@@ -20,37 +20,11 @@ To receive encrypted files from someone, send them your public key. For files of
 
 ## Install
 
-### Build from source
-
-You need Git, Make, [Go](https://go.dev/dl/) 1.27 or later, and a GitHub account with access to this private repository.
+With [Go](https://go.dev/dl/) 1.27 or later:
 
 ```bash
-git clone https://github.com/nehemming/cryptically.git
-cd cryptically
-make install
+go install github.com/nehemming/cryptically/cmd/cryptically@latest
 ```
-
-The program is installed in Go's `bin` directory, normally `~/go/bin`. Add that directory to your `PATH` if it is not already there.
-
-### Download a release
-
-No version has been released yet. Once one is, the [releases page](https://github.com/nehemming/cryptically/releases) will have a ready-built program for each system. Download the one for your computer together with `SHA256SUMS`, which lists the correct checksum of each program, and save both in the same directory. Before running the program, compare it with that list.
-
-On macOS:
-
-```bash
-shasum -a 256 --check --ignore-missing SHA256SUMS
-```
-
-On Linux:
-
-```bash
-sha256sum --check --ignore-missing SHA256SUMS
-```
-
-On both systems, make the file executable with `chmod +x` before you run it. Apple has not signed the macOS version, so expect a warning if you downloaded it with a browser.
-
-Other ways to check a download are described in the [security guide](docs/security.md#is-this-copy-the-real-one).
 
 ## Encrypt and decrypt a file
 
