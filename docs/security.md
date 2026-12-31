@@ -25,7 +25,7 @@ This says what cryptically protects, how, and what it cannot do. No outside expe
 
 **It does not hide the size.** The size of a file shows that of the content, to the byte unless it is compressed. With `--compress`, it also shows how well that compresses, so do not use it if an attacker can choose part of the content.
 
-**It cannot undo a loss.** Without the private key, its passphrase, or the random name, nobody can decrypt a file. There is no other way in.
+**It cannot undo a loss.** If the private key, its passphrase, or a random name that the file no longer has is lost, the file cannot be decrypted. There is no recovery method.
 
 **It does not delete the original.** On modern disks, no program can be sure to erase a file. Use disk encryption.
 
@@ -55,13 +55,13 @@ For a split file with a manifest, the secret is inside the manifest. Send that o
 
 A signature is optional. Without one, nothing in a file says who made it.
 
-With `encrypt --sign`, the signature and the fingerprint of the signer are inside the encryption. Somebody who gets the file on its way cannot see who signed it. It is about 3.4 KB longer, or 4.6 KB as text, which is a hint to anyone who knows the size of the content.
+With `encrypt --sign`, the signature and the fingerprint of the signer are inside the encryption. They can be read only by decrypting the file, so someone who has the file but not the private key cannot see who signed it. It is about 3.4 KB longer, or 4.6 KB as text, which is a hint to anyone who knows the size of the content.
 
 `decrypt --signer` writes nothing unless that person signed this content, with this file name and encrypted name, for your key. So nobody can take a signed file that they received, and send it on to you as if the signer had. It does not stop someone from sending you the same signed file again later, so put a date in the content if that matters.
 
 Before you sign, know that:
 
-- **It cannot be taken back.** Whoever decrypts the file can prove to others that you signed it. If you may want to deny it later, do not sign. Compare the checksum instead.
+- **It cannot be taken back.** Anyone who decrypts the file can prove to others that you signed it. If you may want to deny it later, do not sign. Compare the checksum instead.
 - **It connects your files.** Everyone who decrypts files with the same signer's fingerprint can see that they are from the same person. Use another signing key for each role that should stay separate.
 
 Without `--signer`, `decrypt` says which fingerprint a signed file has in it, and that it was not checked. Anyone could have written that. Get the public signing key from its owner, and compare its fingerprint, or `--signer` proves nothing.

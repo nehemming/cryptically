@@ -41,7 +41,7 @@ type Writer struct {
 	options WriterOptions
 }
 
-// NewWriter returns a writer that encrypts for the owner of a key, and writes the result to another.
+// NewWriter returns a writer that encrypts with a public key, and writes the result to another.
 // The result is complete only after Close, which does not close the other writer.
 func NewWriter(to io.Writer, key *PublicKey, options WriterOptions) (*Writer, error) {
 	if err := checkFileName(options.FileName); err != nil {

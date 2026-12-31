@@ -36,7 +36,7 @@ func (a *App) encrypt(ctx context.Context, args []string) error {
 	var options cryptically.EncryptOptions
 
 	flags := newFlags("encrypt")
-	keyFile := flags.string("key", "k", "the public key `file` of whoever will read this")
+	keyFile := flags.string("key", "k", "the public key `file` of the receiver")
 	output := flags.string("output", "o", "the `directory` for the encrypted files (default: the current one)")
 	extension := flags.string("extension", "e", "what the names of encrypted files end with, as `text` (default: .encoded)")
 	split := flags.string("split", "s", "split into files of at most this `size`, such as 500K or 10M")

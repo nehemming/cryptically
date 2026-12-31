@@ -1,5 +1,5 @@
-// Command cryptically encrypts files so that only the owner of a private key can read them, and
-// makes those keys.
+// Command cryptically encrypts files with a public key, decrypts them with the matching private key,
+// and creates those keys.
 //
 // Usage:
 //

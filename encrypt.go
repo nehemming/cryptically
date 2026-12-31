@@ -102,7 +102,7 @@ type manifestPart struct {
 	SHA256 string `json:"sha256"`
 }
 
-// EncryptFile encrypts a file for the owner of a key. It leaves the original as it is.
+// EncryptFile encrypts a file with a public key. It leaves the original as it is.
 func EncryptFile(ctx context.Context, path string, key *PublicKey, options EncryptOptions) (Encrypted, error) {
 	file, err := openRegular(path)
 	if err != nil {

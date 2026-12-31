@@ -1,4 +1,5 @@
-// Package cryptically encrypts files for the holder of a private key, and manages those keys.
+// Package cryptically encrypts files with a public key, decrypts them with the matching private key,
+// and creates and reads those keys.
 //
 // There are two types of key. [PostQuantum] is the default, and combines ML-KEM-768 with X25519, so
 // that it is safe unless both are broken. [RSA] is there for systems that need it. In both cases the

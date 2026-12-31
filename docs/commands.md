@@ -46,7 +46,7 @@ Encrypts each file, and leaves the original as it is. `-` is standard input. It 
 
 | Option | |
 | --- | --- |
-| `-k`, `--key FILE` | The public key of whoever will read this. Required |
+| `-k`, `--key FILE` | The public key of the receiver. Files are decrypted with the matching private key. Required |
 | `--sign FILE` | Sign with this private key, which `keygen --signing` made. Without it, nothing in the file says who made it. [Signatures](security.md#signatures) says what a signature gives away |
 | `-p`, `--passphrase-file FILE` | Read the passphrase of the signing key from a file |
 | `-o`, `--output DIRECTORY` | Where to put the encrypted files |

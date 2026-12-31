@@ -28,7 +28,7 @@ type command struct {
 func commands() []command {
 	return []command{
 		{name: "keygen", args: "NAME...", about: "make a key pair: NAME_private.pem and NAME_public.pem", run: (*App).keygen},
-		{name: "encrypt", args: "--key PUBLIC FILE...", about: "encrypt files for the owner of a public key", run: (*App).encrypt},
+		{name: "encrypt", args: "--key PUBLIC FILE...", about: "encrypt files with a public key", run: (*App).encrypt},
 		{name: "decrypt", args: "--key PRIVATE FILE...", about: "decrypt files, and join those that were split", run: (*App).decrypt},
 		{name: "key", about: "look at keys, and change their passphrase", parts: []command{
 			{name: "show", args: "FILE...", about: "show the type and the fingerprint of keys", run: (*App).keyShow},
@@ -116,7 +116,7 @@ func (a *App) help(ctx context.Context, args []string) error {
 
 // usage is the help for cryptically itself.
 func usage() string {
-	return `cryptically encrypts files so that only the owner of a private key can read them.
+	return `cryptically encrypts files with a public key, and decrypts them with the matching private key.
 
 Usage:
   cryptically COMMAND [OPTIONS] [ARGUMENTS]
