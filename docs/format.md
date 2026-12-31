@@ -108,3 +108,15 @@ CRYPTQ1:ID:NUMBER:TOTAL:DATA:CHECK
 - **CHECK** is the first 5 bytes of the SHA-256 of all of the text before it, with the last colon.
 
 ID, DATA and CHECK are base32 without padding. The expression `CRYPTQ1:[A-Z2-7]{26}:\d{1,3}:\d{1,3}:[A-Z2-7]{2,960}:[A-Z2-7]{8}` finds the codes, even if nothing separates them.
+
+A manifest and its parts are one series of codes, which starts with `CRYPTS1` in place of `CRYPTQ1`. It carries this instead of a file, with the largest byte of each number first:
+
+| Size | Content |
+| --- | --- |
+| 2 | Number of parts |
+| 4 | Size of the manifest |
+| | The manifest |
+| 2, then the name | Size and name of a part |
+| 4, then the part | Size and content of a part |
+
+The last two rows repeat for every part.

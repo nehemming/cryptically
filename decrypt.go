@@ -443,7 +443,7 @@ func outputName(result Decrypted, options *DecryptOptions) (string, error) {
 		name = options.FileName
 		err = checkFileName(name)
 	} else {
-		err = checkReceivedName(name)
+		err = CheckReceivedName(name)
 	}
 
 	if err != nil {

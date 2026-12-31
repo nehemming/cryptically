@@ -42,6 +42,7 @@ In these examples, `me_public.pem` and `me_private.pem` are your own keys, and `
 
 - [Turn a file into QR codes](#turn-a-file-into-qr-codes)
 - [Rebuild a file from QR codes](#rebuild-a-file-from-qr-codes)
+- [Turn a split file into QR codes](#turn-a-split-file-into-qr-codes)
 
 **Scripts and older files**
 
@@ -422,11 +423,23 @@ Make a note of the encrypted file's name, because the codes do not contain it.
 
 ## Rebuild a file from QR codes
 
-Follow these steps on the receiving side, or to restore a paper backup.
+There are two ways to do this. Which one you need depends on whether you have the PNG images, or only a printed page or a screen.
 
-### 1. Scan the codes
+### From the images
 
-cryptically does not read images, so use a QR code reader, such as an app on a phone. Each code contains one line of text that looks like this, but longer:
+If you have the PNG images that `qr make` created, no other program is needed:
+
+```bash
+cryptically qr join --output 3f0c8e6b1d2a4957b8e1f6a07c9d5e42.encoded codes/*.png
+```
+
+For `--output`, use the name of the encrypted file that you noted earlier. Every image has its own number inside, so the order does not matter.
+
+This reads clean images only. For a photo, or an image that you get an error for, use the other way.
+
+### From a printed page or a screen
+
+Scan each code with a QR code reader, such as an app on a phone. A code contains one line of text that looks like this, but longer:
 
 ```text
 CRYPTQ1:J5XW4ZLUNBUW4ZZAMVWHGZJAN4:2:3:MFZWIZTHNBVGW3DP:K5QXK3TU
@@ -434,32 +447,53 @@ CRYPTQ1:J5XW4ZLUNBUW4ZZAMVWHGZJAN4:2:3:MFZWIZTHNBVGW3DP:K5QXK3TU
 
 After `CRYPTQ1` come an identifier for the encrypted file, the number of this code, and how many codes there are. This one is number 2 of 3.
 
-### 2. Save the text
-
-Save what the reader shows in ordinary text files, in either of these ways:
-
-- One text file for each code. The files can have any names, such as `scans/a.txt` and `scans/b.txt`.
-- One text file with all of the codes in it, one after another.
-
-The order does not matter, because each code contains its own number. Scanning a code twice does no harm either.
-
-### 3. Join them
-
-Give the command all of the text files with a wildcard:
+Save the text of each code in a text file. The files can have any names, such as `scans/a.txt` and `scans/b.txt`. One text file with all of the codes, one after another, works too. Then join them:
 
 ```bash
 cryptically qr join --output 3f0c8e6b1d2a4957b8e1f6a07c9d5e42.encoded scans/*.txt
 ```
 
-For `--output`, use the name of the encrypted file that you noted earlier. If a code is missing, the error message gives its number, so you can scan that one and run the command again.
+### If something is missing
 
-Keep the scans of each encrypted file in a separate directory. Codes from two different files cannot be joined together, and are refused.
+The error message gives the numbers of the missing codes. Scan those and run the command again. Scanning a code twice does no harm.
 
-### 4. Decrypt the file
+Keep the codes of each encrypted file in a separate directory. Codes from two different files cannot be joined together, and are refused.
+
+### Decrypt the file
 
 ```bash
 cryptically decrypt --key me_private.pem 3f0c8e6b1d2a4957b8e1f6a07c9d5e42.encoded
 ```
+
+## Turn a split file into QR codes
+
+A file that was split with `--random` cannot be decrypted without its manifest, so the codes have to carry the manifest as well as the parts. The `--manifest` option puts all of them in one series, with the manifest first.
+
+Split the file, and note which one is the manifest:
+
+```bash
+cryptically encrypt --key me_public.pem --split 1K --random --output parts wallet.txt
+```
+
+Create the codes. The wildcard may include the manifest, which is not added twice:
+
+```bash
+cryptically qr make --manifest parts/1edeaae87eb6dc83accbc0a8fa50e1a4.encoded --output codes parts/*.encoded
+```
+
+The output says which codes contain the manifest. To rebuild everything, join the images, or the text files from a QR code reader, in one step:
+
+```bash
+cryptically qr join --output received/1edeaae87eb6dc83accbc0a8fa50e1a4.encoded codes/*.png
+```
+
+`--output` is the name of the manifest. The parts are saved beside it under their own names, which are in the codes. Then decrypt the manifest:
+
+```bash
+cryptically decrypt --key me_private.pem --output received received/1edeaae87eb6dc83accbc0a8fa50e1a4.encoded
+```
+
+The name of the manifest is not in the codes, so pass it on separately. All of the codes are needed: if one is lost, nothing is rebuilt.
 
 ## Supply a passphrase from a script
 
@@ -531,6 +565,7 @@ cryptically encrypt --key me_public.pem report.txt
 | `a part of the split file is missing` | Put the missing part in the same directory as the others |
 | `the file already exists` | Choose another directory with `--output`, or add `--force` to replace the file |
 | `some codes are missing` | Scan the codes with the numbers shown |
+| `this is not a clear picture of one QR code from cryptically` | Scan the code with a QR code reader, and give its text to `qr join` |
 | `these are codes of different files` | Join the codes of one encrypted file at a time |
 | `the file is not signed` | Ask the sender to sign the file. Without `--signer`, it is decrypted unchecked |
 | `the file is not from the expected signer` | Do not trust the file. Check that you have the right public signing key |

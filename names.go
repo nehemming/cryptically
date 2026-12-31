@@ -57,9 +57,10 @@ func checkFileName(name string) error {
 	return fmt.Errorf("%w: %q: %s", ErrFileName, name, reason)
 }
 
-// checkReceivedName is stricter, for a name that somebody else chose. A file whose name starts with a
-// dot is not shown, and a shell or another program can run it.
-func checkReceivedName(name string) error {
+// CheckReceivedName reports a name that is not safe to use for a new file, when somebody else chose it.
+// It is stricter than what [EncryptFile] allows. A file whose name starts with a dot is not shown, and a
+// shell or another program can run it.
+func CheckReceivedName(name string) error {
 	if strings.HasPrefix(name, ".") {
 		return fmt.Errorf("%w: %q: it starts with a dot", ErrFileName, name)
 	}

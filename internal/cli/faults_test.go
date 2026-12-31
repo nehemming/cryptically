@@ -48,6 +48,94 @@ func TestQRCycle(t *testing.T) {
 	}
 }
 
+// TestQRManifest takes a file that was split into parts with random names through one series of codes.
+func TestQRManifest(t *testing.T) {
+	p := start(t)
+	p.run(0, "keygen", "me")
+	p.write("wallet", strings.Repeat("an address ", 200))
+
+	if err := errors.Join(os.Mkdir("parts", 0o700), os.Mkdir("codes", 0o700), os.Mkdir("got", 0o700), os.Mkdir("bad", 0o700)); err != nil {
+		t.Fatal(err)
+	}
+
+	output := p.run(0, "encrypt", "-k", "me_public.pem", "-r", "-s", "1K", "-o", "parts", "wallet")
+	manifest := regexp.MustCompile(`manifest\s+(\S+)`).FindStringSubmatch(output)[1]
+
+	// The pattern has the manifest too.
+	output = p.run(0, "qr", "make", "-o", "codes", "--manifest", manifest, "parts/*.encoded", manifest)
+	if !strings.Contains(output, "4 parts") || !strings.Contains(output, "is in the first codes") || !strings.Contains(output, filepath.Base(manifest)) {
+		t.Errorf("got %s", output)
+	}
+
+	p.run(2, "qr", "make", "-o", "codes", "-m", manifest, manifest)
+	p.run(1, "qr", "make", "-o", "codes", "-m", "none", manifest)
+	p.run(1, "qr", "make", "-o", "codes", "-m", manifest, "none")
+	p.run(1, "qr", "make", "-o", "none", "-m", manifest, "parts/*")
+
+	// The pictures are enough to get it back.
+	pictured := filepath.Join("pictured", filepath.Base(manifest))
+	if err := os.Mkdir("pictured", 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	p.run(0, "qr", "join", "-o", pictured, "codes/*.png")
+
+	if got := p.run(0, "decrypt", "-c", "-k", "me_private.pem", pictured); got != p.read("wallet") {
+		t.Errorf("from pictures: got %q", got)
+	}
+
+	p.write("other.png", "\x89PNG\r\n\x1a\nnothing")
+	p.run(1, "qr", "join", "-o", "other", "other.png")
+	p.wantError("other.png: this is not a clear picture")
+
+	first := []byte(p.read(manifest))
+
+	var parts []qr.Part
+
+	files, _ := filepath.Glob("parts/*")
+	for _, file := range files {
+		if file != filepath.Clean(manifest) {
+			parts = append(parts, qr.Part{Name: filepath.Base(file), Data: []byte(p.read(file))})
+		}
+	}
+
+	texts, _, err := qr.SplitSet(first, parts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i, text := range texts {
+		p.write(filepath.Join("codes", string(rune('z'-i))+".txt"), text)
+	}
+
+	rebuilt := filepath.Join("got", filepath.Base(manifest))
+	p.run(2, "qr", "join", "--force", "-o", rebuilt, "codes/*.txt")
+	p.wantError("--force")
+	p.run(0, "qr", "join", "-o", rebuilt, "codes/*.txt")
+
+	if got := p.run(0, "decrypt", "-c", "-k", "me_private.pem", rebuilt); got != p.read("wallet") {
+		t.Errorf("got %q", got)
+	}
+
+	p.run(1, "qr", "join", "-o", rebuilt, "codes/*.txt")
+	p.wantError("already exists")
+
+	// The names of the parts are from whoever made the codes.
+	for _, name := range []string{"../escaped", ".zshenv", "manifest", "a\nb"} {
+		texts, _, err := qr.SplitSet(first, []qr.Part{{Name: name, Data: first}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		p.write("scan", strings.Join(texts, ""))
+		p.run(1, "qr", "join", "-o", filepath.Join("bad", "manifest"), "scan")
+
+		if left, _ := os.ReadDir("bad"); len(left) > 0 {
+			t.Errorf("%q: left %v", name, left)
+		}
+	}
+}
+
 // TestPatterns gives patterns that the shell did not replace, as on Windows.
 func TestPatterns(t *testing.T) {
 	p := start(t)

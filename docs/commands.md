@@ -122,20 +122,30 @@ Changes the passphrase of a private key, in place. It asks for the new one, or r
 
 `cryptically qr make FILE...`
 
-Makes a PNG picture of a QR code for every 600 bytes of a file, up to about 585 KB. **This does not encrypt**, so use it for files that are encrypted already.
+Makes a PNG picture of a QR code for every 600 bytes of a file, up to about 585 KB in all. **This does not encrypt**, so use it for files that are encrypted already.
 
 The name of the file is not in the codes or the names of the pictures, and it is needed to decrypt the file.
 
+For a file that was split with `--random`, use `--manifest` and give the parts as files. The manifest can be among them, so `parts/*.encoded` works. The names of the parts are in the codes, and the name of the manifest is not.
+
 | Option | |
 | --- | --- |
+| `-m`, `--manifest FILE` | The manifest of a split file. Makes one series of codes for the manifest and the parts, starting with the manifest |
 | `-o`, `--output DIRECTORY` | Where to put the pictures |
 | `-f`, `--force` | Replace files that are already there |
 
 ## cryptically qr join
 
-`cryptically qr join --output FILE TEXT...`
+`cryptically qr join --output FILE SCAN...`
 
-Rebuilds the file from the text of its QR codes. cryptically does not read images, so scan them with a separate QR code reader first. Give this command the text files that have the result, such as `scans/*.txt`, or `-` for standard input. The codes can be in any order and more than once, with other text between them. It says which are missing.
+Rebuilds the file from its QR codes. Give it either of these, or a mixture:
+
+- The PNG pictures from `qr make`, such as `codes/*.png`. They can have another size, but have to be straight and sharp, with one code in each. Photos do not work.
+- Text files with what a separate QR code reader found, such as `scans/*.txt`, or `-` for standard input.
+
+The codes can be in any order and more than once, with other text between them. It says which are missing.
+
+If the codes have a manifest, `--output` is for the manifest, and the parts go beside it with their own names. This never replaces a file, so `--force` is refused.
 
 | Option | |
 | --- | --- |

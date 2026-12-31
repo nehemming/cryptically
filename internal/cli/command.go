@@ -37,9 +37,9 @@ func commands() []command {
 			{name: "public", args: "FILE", about: "print the public key that belongs to a private key", run: (*App).keyPublic},
 			{name: "passphrase", args: "FILE", about: "change the passphrase of a private key", run: (*App).keyPassphrase},
 		}},
-		{name: "qr", about: "make QR codes, and rebuild files from their scanned text", parts: []command{
+		{name: "qr", about: "make QR codes, and rebuild files from them", parts: []command{
 			{name: "make", args: "FILE...", about: "make pictures of QR codes for encrypted files", run: (*App).qrMake},
-			{name: "join", args: "--output FILE TEXT...", about: "rebuild a file from the text that a separate QR reader found", run: (*App).qrJoin},
+			{name: "join", args: "--output FILE SCAN...", about: "rebuild a file from its QR codes", run: (*App).qrJoin},
 		}},
 		{name: "config", about: "show the settings, and where the configuration file is", run: (*App).config},
 		{name: "version", about: "print the version, commit and checksum of this copy", run: (*App).version},

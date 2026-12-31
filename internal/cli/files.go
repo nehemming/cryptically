@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -27,6 +28,8 @@ var (
 	errNoKey    = errors.New("--key is needed")
 	errOneFile  = errors.New("--name, --as and --stdout are for one file at a time")
 	errNoOutput = errors.New("--output is needed")
+	errNoParts  = errors.New("--manifest needs the parts too, such as parts/*.encoded")
+	errForceSet = errors.New("--force is not for codes with a manifest, so use an empty directory")
 	errStdin    = errors.New("only one thing can be from standard input")
 	errNoSign   = errors.New("--passphrase-file is for the key of --sign")
 	errSize     = errors.New("needs a size, such as 500K, 10M or 1G")
@@ -303,12 +306,17 @@ func parseSize(text string) (int64, error) {
 // qrMake makes the pictures for each file.
 func (a *App) qrMake(ctx context.Context, args []string) error {
 	flags := newFlags("qr make")
+	manifest := flags.string("manifest", "m", "the manifest `file` of a split file: make one series for it and its parts, and start with it")
 	output := flags.string("output", "o", "the `directory` for the pictures (default: the current one)")
 	force := flags.bool("force", "f", "replace files that are already there")
 
 	files, err := a.parseFiles(flags, args)
 	if err != nil {
 		return err
+	}
+
+	if *manifest != "" {
+		return a.qrMakeSet(ctx, *manifest, files, cmp.Or(*output, "."), *force)
 	}
 
 	for _, file := range files {
@@ -320,11 +328,18 @@ func (a *App) qrMake(ctx context.Context, args []string) error {
 	return nil
 }
 
-func (a *App) qrMakeOne(ctx context.Context, file, directory string, force bool) error {
+func (a *App) readForQR(ctx context.Context, file string) ([]byte, error) {
 	data, err := a.readInput(ctx, file, qr.MaxSize)
 	if errors.Is(err, errTooLong) {
-		return qr.ErrTooLarge
-	} else if err != nil {
+		return nil, qr.ErrTooLarge
+	}
+
+	return data, err
+}
+
+func (a *App) qrMakeOne(ctx context.Context, file, directory string, force bool) error {
+	data, err := a.readForQR(ctx, file)
+	if err != nil {
 		return err
 	}
 
@@ -333,9 +348,84 @@ func (a *App) qrMakeOne(ctx context.Context, file, directory string, force bool)
 		return fmt.Errorf("make QR codes: %w", err)
 	}
 
-	group, err := atomicfile.Open(directory, force)
+	made, err := drawCodes(ctx, texts, directory, force)
+	if err != nil {
+		return err
+	}
+
+	a.print(oneLine(file) + "\n  made      " + strings.Join(made, "\n  made      ") + "\n")
+	a.print("The pictures do not have the name of the file, which is needed to decrypt it: " + oneLine(filepath.Base(file)) + "\n")
+
+	return nil
+}
+
+// qrMakeSet makes one series of pictures for a manifest and its parts. The manifest is first. It can be
+// among the parts too, so that a pattern can name all of them.
+func (a *App) qrMakeSet(ctx context.Context, manifest string, files []string, directory string, force bool) error {
+	first, err := a.readForQR(ctx, manifest)
+	if err != nil {
+		return fmt.Errorf("%s: %w", manifest, err)
+	}
+
+	var (
+		parts []qr.Part
+		size  int
+	)
+
+	seen := map[string]bool{}
+
+	for _, file := range files {
+		if seen[filepath.Clean(file)] || sameFile(manifest, file) {
+			continue
+		}
+
+		seen[filepath.Clean(file)] = true
+
+		data, failed := a.readForQR(ctx, file)
+		if failed != nil {
+			return fmt.Errorf("%s: %w", file, failed)
+		}
+
+		if size += len(data); size > qr.MaxSize {
+			return fmt.Errorf("make QR codes: %w", qr.ErrTooLarge)
+		}
+
+		parts = append(parts, qr.Part{Name: filepath.Base(file), Data: data})
+	}
+
+	if len(parts) == 0 {
+		return fmt.Errorf("%w: %w", ErrUsage, errNoParts)
+	}
+
+	texts, count, err := qr.SplitSet(first, parts)
 	if err != nil {
 		return fmt.Errorf("make QR codes: %w", err)
+	}
+
+	made, err := drawCodes(ctx, texts, directory, force)
+	if err != nil {
+		return err
+	}
+
+	a.print(fmt.Sprintf("%s and %d parts\n  made      %s\n", oneLine(manifest), len(parts), strings.Join(made, "\n  made      ")))
+	a.print(fmt.Sprintf("The manifest is in the first codes, up to number %d.\n", count))
+	a.print("The pictures do not have the name of the manifest, which is needed to decrypt it: " + oneLine(filepath.Base(manifest)) + "\n")
+
+	return nil
+}
+
+func sameFile(a, b string) bool {
+	first, firstErr := os.Stat(a)
+	second, secondErr := os.Stat(b)
+
+	return firstErr == nil && secondErr == nil && os.SameFile(first, second)
+}
+
+// drawCodes makes a picture for each text, and returns their paths.
+func drawCodes(ctx context.Context, texts []string, directory string, force bool) ([]string, error) {
+	group, err := atomicfile.Open(directory, force)
+	if err != nil {
+		return nil, fmt.Errorf("make QR codes: %w", err)
 	}
 
 	defer group.Close()
@@ -344,7 +434,7 @@ func (a *App) qrMakeOne(ctx context.Context, file, directory string, force bool)
 
 	for i, text := range texts {
 		if err := context.Cause(ctx); err != nil {
-			return err //nolint:wrapcheck // Run looks for this cause
+			return nil, err //nolint:wrapcheck // Run looks for this cause
 		}
 
 		// The name of the file can be a secret, so the pictures do not have it. This is from the code.
@@ -353,22 +443,19 @@ func (a *App) qrMakeOne(ctx context.Context, file, directory string, force bool)
 
 		picture, err := group.Create(name, atomicfile.Private)
 		if err != nil {
-			return fmt.Errorf("make QR codes: %w", err)
+			return nil, fmt.Errorf("make QR codes: %w", err)
 		}
 
 		if err := errors.Join(qr.WritePNG(picture, text), picture.Close()); err != nil {
-			return fmt.Errorf("make QR codes: %w", err)
+			return nil, fmt.Errorf("make QR codes: %w", err)
 		}
 	}
 
 	if err := group.Commit(); err != nil {
-		return fmt.Errorf("make QR codes: %w", err)
+		return nil, fmt.Errorf("make QR codes: %w", err)
 	}
 
-	a.print(oneLine(file) + "\n  made      " + strings.Join(made, "\n  made      ") + "\n")
-	a.print("The pictures do not have the name of the file, which is needed to decrypt it: " + oneLine(filepath.Base(file)) + "\n")
-
-	return nil
+	return made, nil
 }
 
 // qrJoin makes the file again from text.
@@ -394,15 +481,28 @@ func (a *App) qrJoin(ctx context.Context, args []string) error {
 			return failed
 		}
 
+		if qr.IsPNG(scan) {
+			code, unclear := qr.ReadPNG(scan)
+			if unclear != nil {
+				return fmt.Errorf("%s: %w (for a photo, use a QR code reader, and give its text)", file, unclear)
+			}
+
+			scan = []byte(code)
+		}
+
 		text.Write(scan)
 		text.WriteByte('\n')
 	}
 
-	data, err := qr.Join(text.String())
+	data, parts, err := qr.JoinSet(text.String())
 	if errors.Is(err, qr.ErrMixed) {
 		return fmt.Errorf("join: %w (give it the text for one encrypted file at a time)", err)
 	} else if err != nil {
 		return fmt.Errorf("join: %w", err)
+	}
+
+	if len(parts) > 0 {
+		return a.saveSet(ctx, *output, data, parts, *force)
 	}
 
 	if err := atomicfile.Create(*output, data, atomicfile.Private, *force); err != nil {
@@ -410,6 +510,55 @@ func (a *App) qrJoin(ctx context.Context, args []string) error {
 	}
 
 	a.print("made  " + oneLine(*output) + "\n")
+
+	return nil
+}
+
+// saveSet writes a manifest, and the parts beside it. Whoever made the codes chose the names of the
+// parts, so this never replaces a file, which could be a key.
+func (a *App) saveSet(ctx context.Context, path string, manifest []byte, parts []qr.Part, force bool) error {
+	if force {
+		return fmt.Errorf("%w: %w", ErrUsage, errForceSet)
+	}
+
+	group, err := atomicfile.Open(filepath.Dir(path), false)
+	if err != nil {
+		return fmt.Errorf("join: %w", err)
+	}
+
+	defer group.Close()
+
+	text := "manifest  " + oneLine(path) + " (decrypt this one)\n"
+
+	for i, part := range slices.Concat([]qr.Part{{Name: filepath.Base(path), Data: manifest}}, parts) {
+		if err := context.Cause(ctx); err != nil {
+			return err //nolint:wrapcheck // Run looks for this cause
+		}
+
+		if i > 0 {
+			if err := cryptically.CheckReceivedName(part.Name); err != nil {
+				return fmt.Errorf("join: %w", err)
+			}
+
+			text += "part      " + oneLine(group.Path(part.Name)) + "\n"
+		}
+
+		file, err := group.Create(part.Name, atomicfile.Private)
+		if err != nil {
+			return fmt.Errorf("join: %w", err)
+		}
+
+		_, err = file.Write(part.Data)
+		if err = errors.Join(err, file.Close()); err != nil {
+			return fmt.Errorf("join: %w", err)
+		}
+	}
+
+	if err := group.Commit(); err != nil {
+		return fmt.Errorf("join: %w", err)
+	}
+
+	a.print(text)
 
 	return nil
 }

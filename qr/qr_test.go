@@ -17,7 +17,7 @@ import (
 	"github.com/nehemming/cryptically/qr"
 )
 
-func split(t *testing.T, size int) ([]byte, []string) {
+func split(t testing.TB, size int) ([]byte, []string) {
 	t.Helper()
 
 	data := make([]byte, size)
@@ -164,4 +164,98 @@ func TestPictureCannotBeWritten(t *testing.T) {
 	if err := qr.WritePNG(writer, texts[0]); !errors.Is(err, io.ErrClosedPipe) {
 		t.Errorf("got %v", err)
 	}
+}
+
+func TestSet(t *testing.T) {
+	manifest, _ := split(t, 700)
+	one, _ := split(t, 1300)
+	two, _ := split(t, 5)
+	want := []qr.Part{{Name: "one.encoded", Data: one}, {Name: "two.encoded", Data: two}}
+
+	texts, first, err := qr.SplitSet(manifest, want)
+	if err != nil || first != 2 || len(texts) != 4 {
+		t.Fatalf("got %d codes, %d first, %v", len(texts), first, err)
+	}
+
+	// The first codes are enough for the manifest, and are where it is.
+	slices.Reverse(texts)
+
+	got, parts, err := qr.JoinSet(strings.Join(texts, "\n"))
+	if err != nil || !bytes.Equal(got, manifest) || !slices.EqualFunc(parts, want, func(a, b qr.Part) bool { return a.Name == b.Name && bytes.Equal(a.Data, b.Data) }) {
+		t.Errorf("got %d bytes, %d parts, %v", len(got), len(parts), err)
+	}
+
+	if _, err := qr.Join(strings.Join(texts, "")); !errors.Is(err, qr.ErrSet) {
+		t.Errorf("as one file: got %v", err)
+	}
+
+	if _, _, err := qr.JoinSet(texts[0]); !errors.Is(err, qr.ErrMissing) {
+		t.Errorf("one code: got %v", err)
+	}
+
+	_, single := split(t, 1000)
+	if data, parts, err := qr.JoinSet(strings.Join(single, "")); len(data) != 1000 || parts != nil || err != nil {
+		t.Errorf("single file: got %d bytes, %v, %v", len(data), parts, err)
+	}
+
+	if _, _, err := qr.JoinSet(single[0] + texts[0]); !errors.Is(err, qr.ErrMixed) {
+		t.Errorf("mixed: got %v", err)
+	}
+
+	if _, _, err := qr.SplitSet(manifest, nil); err == nil {
+		t.Error("it made a set without parts")
+	}
+
+	if _, _, err := qr.SplitSet(manifest, []qr.Part{{Data: make([]byte, qr.MaxSize)}}); !errors.Is(err, qr.ErrTooLarge) {
+		t.Errorf("large: got %v", err)
+	}
+}
+
+// TestCraftedSets has codes that are right, around a list of files that is not.
+func TestCraftedSets(t *testing.T) {
+	for name, data := range map[string]string{
+		"empty":          "x",
+		"no parts":       "\x00\x00\x00\x00\x00\x01m",
+		"large manifest": "\x00\x01\xff\xff\xff\xffm",
+		"no name":        "\x00\x01\x00\x00\x00\x01m",
+		"long name":      "\x00\x01\x00\x00\x00\x01m\xff\xffa",
+		"large part":     "\x00\x01\x00\x00\x00\x01m\x00\x01a\xff\xff\xff\xffb",
+		"more parts":     "\xff\xff\x00\x00\x00\x01m\x00\x01a\x00\x00\x00\x01b",
+		"more data":      "\x00\x01\x00\x00\x00\x01m\x00\x01a\x00\x00\x00\x01bc",
+	} {
+		sum := sha256.Sum256([]byte(data))
+		encoding := base32.StdEncoding.WithPadding(base32.NoPadding)
+		text := strings.Replace(crafted(encoding.EncodeToString(sum[:16]), 1, 1, encoding.EncodeToString([]byte(data))), "CRYPTQ1", "CRYPTS1", 1)
+		body := text[:len(text)-8]
+		again := sha256.Sum256([]byte(body))
+
+		if _, parts, err := qr.JoinSet(body + base32.StdEncoding.EncodeToString(again[:5])); !errors.Is(err, qr.ErrDamaged) {
+			t.Errorf("%s: got %v, %v", name, parts, err)
+		}
+	}
+}
+
+func FuzzJoinSet(f *testing.F) {
+	f.Add([]byte("\x00\x01\x00\x00\x00\x01m\x00\x01a\x00\x00\x00\x01b"))
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) == 0 || len(data) > 600 {
+			return
+		}
+
+		sum := sha256.Sum256(data)
+		encoding := base32.StdEncoding.WithPadding(base32.NoPadding)
+		body := fmt.Sprintf("CRYPTS1:%s:1:1:%s:", encoding.EncodeToString(sum[:16]), encoding.EncodeToString(data))
+		check := sha256.Sum256([]byte(body))
+
+		manifest, parts, err := qr.JoinSet(body + encoding.EncodeToString(check[:5]))
+		if err != nil || len(manifest) == 0 {
+			return
+		}
+
+		texts, _, err := qr.SplitSet(manifest, parts)
+		if err != nil || len(texts) != 1 {
+			t.Errorf("it joined what cannot be split: %d, %v", len(texts), err)
+		}
+	})
 }
