@@ -547,7 +547,7 @@ func (a *App) qrJoin(ctx context.Context, args []string) error {
 		if qr.IsPNG(scan) {
 			code, unclear := qr.ReadPNG(scan)
 			if unclear != nil {
-				return fmt.Errorf("%s: %w (for a photo, use a QR code reader, and give its text)", file, unclear)
+				return fmt.Errorf("%s: %w (for a photo, or a tilted or skewed image, use a QR code reader, and give its text)", file, unclear)
 			}
 
 			scan = []byte(code)

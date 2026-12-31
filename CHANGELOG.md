@@ -16,7 +16,7 @@ One program, `cryptically`, replaces `gocrypt` and `gokeygen`, and the package `
 - A key folder, to use keys by name, with `key add`, `key list`, `key remove` and `keygen --store`. `decrypt` finds the key that fits, and shows the name of a known signer.
 - Keys from environment variables, with `CRYPTICALLY_KEY` or `env:NAME`, so that credrun can supply them from a password manager.
 - Patterns such as `*.txt` in place of a list of files, also on Windows.
-- QR code images of encrypted files. `qr join` rebuilds the file from the images, or from the text that a QR code reader found. It does not read photos.
+- QR code images of encrypted files. `qr join` rebuilds the file from the images, or from the text that a QR code reader found. Images can be resized, turned by 90, 180 or 270 degrees, or mirrored. It does not read photos.
 - One series of QR codes for a split file, which starts with the manifest.
 - SHA-256 checksums of the content, inside the file and on the screen.
 - An optional passphrase for private keys, which Argon2id and AES-256-GCM then protect, and a command to change it.

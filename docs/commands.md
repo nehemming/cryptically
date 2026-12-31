@@ -174,7 +174,7 @@ For a file that was split with `--random`, use `--manifest` and give the parts a
 
 Rebuilds the file from its QR codes. Give it either of these, or a mixture:
 
-- The PNG pictures from `qr make`, such as `codes/*.png`. They can have another size, but have to be straight and sharp, with one code in each. Photos do not work.
+- The PNG pictures from `qr make`, such as `codes/*.png`. See [which images it reads](#which-images-it-reads).
 - Text files with what a separate QR code reader found, such as `scans/*.txt`, or `-` for standard input.
 
 The codes can be in any order and more than once, with other text between them. It says which are missing.
@@ -185,6 +185,21 @@ If the codes have a manifest, `--output` is for the manifest, and the parts go b
 | --- | --- |
 | `-o`, `--output FILE` | The file to make. Give it the name that the encrypted file had. Required |
 | `-f`, `--force` | Replace a file that is already there |
+
+### Which images it reads
+
+| Image | `qr join` |
+| --- | --- |
+| A PNG image from `qr make` | Reads it |
+| The same image, larger or smaller, or with a wider white margin | Reads it, if it is still sharp |
+| Turned by 90, 180 or 270 degrees | Reads it |
+| Mirrored | Reads it |
+| Tilted by any other angle, skewed, or stretched in one direction | Needs a QR code reader |
+| A photo, or a scan of a printed page | Needs a QR code reader |
+| Faint, damaged or partly covered | Needs a QR code reader |
+| Several codes, or anything else in the same image | Needs a QR code reader |
+
+An image that it cannot read gives an error, and no file is made. Scan the code with a QR code reader, save the text in a file, and give that file to `qr join`.
 
 ## cryptically config
 

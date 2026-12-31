@@ -525,7 +525,7 @@ cryptically qr join --output 3f0c8e6b1d2a4957b8e1f6a07c9d5e42.encoded codes/*.pn
 
 For `--output`, use the name of the encrypted file that you noted earlier. Every image has its own number inside, so the order does not matter.
 
-This reads clean images only. For a photo, or an image that you get an error for, use the other way.
+The images can be resized, turned by 90, 180 or 270 degrees, or mirrored. For a photo, a tilted or skewed image, or any image that gives an error, use the other way. The command guide lists [which images it reads](commands.md#which-images-it-reads).
 
 ### From a printed page or a screen
 

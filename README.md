@@ -234,7 +234,7 @@ cryptically qr join --output notes.txt.encoded codes/*.png
 
 The codes contain their own numbers, so they are put in the right order automatically. Give the output the name that the encrypted file had, since decryption depends on it.
 
-`qr join` reads the PNG images that `qr make` creates, but not photos of them. For codes on paper or on another screen, scan them with a QR code reader, save the text of each code in a text file, and give those files to `qr join` instead.
+`qr join` reads the PNG images that `qr make` creates, including resized, turned or mirrored copies, but not photos of them. For codes on paper or on another screen, scan them with a QR code reader, save the text of each code in a text file, and give those files to `qr join` instead.
 
 If the file was split with `--random`, one series of codes can carry the manifest and all of the parts, starting with the manifest. The [cookbook](docs/cookbook.md#turn-a-split-file-into-qr-codes) shows how.
 

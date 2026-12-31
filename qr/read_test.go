@@ -34,11 +34,57 @@ func encode(t testing.TB, picture image.Image) []byte {
 	return data.Bytes()
 }
 
-// TestReadPNG reads codes of every version from 1 to 40, with different masks.
+// redraw makes a picture of the same size, with the pixel that from gives for each position.
+func redraw(original image.Image, from func(x, y int) (int, int)) *image.Gray {
+	changed := image.NewGray(original.Bounds())
+
+	for y := range changed.Rect.Dy() {
+		for x := range changed.Rect.Dx() {
+			changed.SetGray(x, y, color.Gray{Y: 255})
+
+			if at := image.Pt(from(x, y)); at.In(changed.Rect) {
+				changed.Set(x, y, original.At(at.X, at.Y))
+			}
+		}
+	}
+
+	return changed
+}
+
+// turns has every way to turn and mirror a picture. The last pixel of a row is at end.
+var turns = []struct {
+	name string
+	from func(x, y, end int) (int, int)
+}{
+	{"90 degrees", func(x, y, end int) (int, int) { return y, end - x }},
+	{"180 degrees", func(x, y, end int) (int, int) { return end - x, end - y }},
+	{"270 degrees", func(x, y, end int) (int, int) { return end - y, x }},
+	{"mirrored", func(x, y, end int) (int, int) { return end - x, y }},
+	{"mirrored and 90 degrees", func(x, y, _ int) (int, int) { return y, x }},
+	{"mirrored and 180 degrees", func(x, y, end int) (int, int) { return x, end - y }},
+	{"mirrored and 270 degrees", func(x, y, end int) (int, int) { return end - y, end - x }},
+}
+
+// turn changes a picture in one of those ways.
+func turn(t testing.TB, data []byte, way int) []byte {
+	t.Helper()
+
+	original, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	end := original.Bounds().Dx() - 1
+
+	return encode(t, redraw(original, func(x, y int) (int, int) { return turns[way].from(x, y, end) }))
+}
+
+// TestReadPNG reads codes of every version from 1 to 40, with different masks, and one turn of each.
 func TestReadPNG(t *testing.T) {
 	const characters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:"
 
 	sizes := map[int]bool{}
+	count := 0
 
 	for length := 1; length <= 3391; length += 1 + length/25 {
 		var text strings.Builder
@@ -57,6 +103,13 @@ func TestReadPNG(t *testing.T) {
 
 		if got, err := qr.ReadPNG(data); err != nil || got != text.String() {
 			t.Fatalf("%d characters: got %q, %v", length, got, err)
+		}
+
+		way := count % len(turns)
+		count++
+
+		if got, err := qr.ReadPNG(turn(t, data, way)); err != nil || got != text.String() {
+			t.Fatalf("%d characters, %s: got %q, %v", length, turns[way].name, got, err)
 		}
 	}
 
@@ -122,8 +175,15 @@ func TestReadSmallerPicture(t *testing.T) {
 			}
 		}
 
-		if got, err := qr.ReadPNG(encode(t, smaller)); err != nil || got != texts[0] {
+		data := encode(t, smaller)
+		if got, err := qr.ReadPNG(data); err != nil || got != texts[0] {
 			t.Errorf("%d%%: got %q, %v", percent, got, err)
+		}
+
+		for way := range turns {
+			if got, err := qr.ReadPNG(turn(t, data, way)); err != nil || got != texts[0] {
+				t.Errorf("%d%%, %s: got %q, %v", percent, turns[way].name, got, err)
+			}
 		}
 	}
 }
@@ -139,11 +199,22 @@ func TestReadOtherPicture(t *testing.T) {
 		white.Pix[i] = 255
 	}
 
+	original, err := png.Decode(bytes.NewReader(code))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// These need a reader for photos.
+	tilted := redraw(original, func(x, y int) (int, int) { return x + y/20, y - x/20 })
+	skewed := redraw(original, func(x, y int) (int, int) { return x - y/20, y })
+	stretched := redraw(original, func(x, y int) (int, int) { return x, y * 3 / 2 })
+
 	huge := encode(t, image.NewGray(image.Rect(0, 0, 4097, 4097)))
 
 	for name, data := range map[string][]byte{
 		"nothing": nil, "text": []byte("hello"), "short": code[:len(code)/2],
 		"black": encode(t, black), "white": encode(t, white), "huge": huge,
+		"tilted": encode(t, tilted), "skewed": encode(t, skewed), "stretched": encode(t, stretched),
 	} {
 		if got, err := qr.ReadPNG(data); !errors.Is(err, qr.ErrPicture) {
 			t.Errorf("%s: got %q, %v", name, got, err)
