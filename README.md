@@ -9,8 +9,6 @@ Files are encrypted with one key and decrypted with another. The two are created
 
 To receive encrypted files from someone, send them your public key. For files of your own, use your own public key.
 
-No outside expert has audited the program.
-
 ## Features
 
 - Post-quantum keys by default, with RSA as an option
