@@ -246,7 +246,7 @@ Prints the version, the commit and the SHA-256 checksum of this copy of the prog
 
 `cryptically verify [SHA256SUMS]`
 
-Checks that this copy is the published one, against the release on GitHub that has its version. Give it the `SHA256SUMS` of that release instead if the computer has no connection, or if the repository is private.
+Checks that this copy is the published one, against the release on GitHub that has its version. Give it the `SHA256SUMS` of that release instead if the computer has no connection.
 
 ## cryptically help
 

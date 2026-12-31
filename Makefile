@@ -6,6 +6,8 @@ GORELEASER_VERSION := v2.20.7
 GOLANGCI         := bin/golangci-lint-$(GOLANGCI_VERSION)
 GORELEASER       := $(GO) run github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION)
 GOVULNCHECK      := $(GO) run golang.org/x/vuln/cmd/govulncheck@$(VULN_VERSION)
+# What signs for macOS. The name changes with the script, so that a new version is downloaded.
+export RCODESIGN := $(CURDIR)/bin/rcodesign-$(shell cksum < installer/tools.sh | cut -d ' ' -f 1)/rcodesign
 # What is left is mostly errors that the standard library says are possible, and that never happen.
 MIN_COVERAGE     := 95
 FUZZTIME         ?= 15s
@@ -48,13 +50,45 @@ build: ## Build bin/cryptically for this computer
 install: ## Install cryptically in GOPATH/bin
 	$(GO) install -trimpath ./cmd/cryptically
 
-.PHONY: snapshot
-snapshot: ## Build all of a release in dist, without publishing
-	$(GORELEASER) release --snapshot --clean
+$(RCODESIGN):
+	sh installer/tools.sh '$(@D)'
 
-.PHONY: release
-release: ## Build a tagged version, and upload it as a draft. Only the release workflow runs this
-	$(GORELEASER) release --clean
+.PHONY: snapshot
+snapshot: $(RCODESIGN) ## Build all of a release in dist/release, without publishing. This needs Docker
+	$(GORELEASER) release --snapshot --clean
+	sh installer/collect.sh
+	sh installer/sign-macos.sh snapshot
+	sh installer/finish.sh
+
+# This makes only the installer again, with the same program.
+.PHONY: next-msi
+next-msi: ## Make a second Windows installer from "make snapshot", with the same version, to test replacing the first
+	mkdir -p dist/next
+	sh installer/build-msi.sh dist/release/cryptically-windows-amd64.exe \
+		"$$(jq -er '.version | split("-")[0]' dist/metadata.json)" dist/next/cryptically-windows-amd64.msi
+
+.PHONY: test-deb test-deb-ubuntu test-deb-debian
+test-deb: test-deb-ubuntu test-deb-debian ## Install, use and remove the package from "make snapshot" in the oldest supported Ubuntu and Debian
+test-deb-ubuntu: IMAGE := ubuntu:22.04
+test-deb-debian: IMAGE := debian:12
+test-deb-ubuntu test-deb-debian:
+	docker run --rm --volume "$(CURDIR)/dist/release/cryptically-linux-$$($(GO) env GOARCH).deb:/cryptically.deb:ro" $(IMAGE) sh -ec ' \
+		apt-get update -qq; apt-get install -y -qq /cryptically.deb >/dev/null; cryptically version; \
+		cd /tmp; echo hello >plain.txt; cryptically keygen me; cryptically encrypt --key me_public.pem plain.txt; \
+		mv plain.txt before.txt; cryptically decrypt --key me_private.pem plain.txt.encoded; cmp plain.txt before.txt; \
+		apt-get remove -y -qq cryptically >/dev/null; test ! -e /usr/bin/cryptically'
+
+# The release workflow runs these two in separate jobs. The first has no secrets, and the second has
+# those for Apple. Neither can write to the repository.
+.PHONY: release-build
+release-build: ## Build a tagged version in dist. Only the release workflow runs this
+	$(GORELEASER) release --clean --skip=publish
+	sh installer/collect.sh
+
+.PHONY: release-sign
+release-sign: $(RCODESIGN) ## Sign what release-build made. Only the release workflow runs this
+	sh installer/sign-macos.sh release
+	sh installer/finish.sh
 
 .PHONY: release-check
 release-check: ## Check the GoReleaser configuration

@@ -44,8 +44,39 @@
    git push origin v1.2.3
    ```
 
-The workflow runs every check, builds the programs with GoReleaser, uploads them as a draft, checks the draft, and publishes it. Never move a tag, because programs check themselves against the checksums of their version.
+The workflow does the rest. Never move a tag, because programs check themselves against the checksums of their version.
 
-While the repository is private, a release has no CodeQL scan and no Sigstore attestation, because GitHub does not offer them, and the programs do not check themselves. All three start with the first release after it is public. Before that, turn on CodeQL's default setup in the settings of the repository, because a public release needs its scan.
+| Job | What it does | What it can reach |
+| --- | --- | --- |
+| Check | Runs every check of a pull request again, and requires a clean CodeQL scan | Nothing that is secret |
+| Build | Builds the programs and the packages with GoReleaser | Nothing that is secret |
+| Sign for macOS | Signs the macOS programs, waits until Apple has checked them for malware, and lists the checksums | The Apple secrets |
+| Publish | Attests every file with Sigstore, uploads a draft, checks it, and publishes it | Can write to the repository. It runs no build tools |
+| Homebrew | Copies the cask to the tap, unless the version is a pre-release | A key for the tap only |
 
-The macOS programs are not signed by Apple, so macOS warns about one that was downloaded with a browser.
+To build all of it on your own computer without publishing, run `make snapshot`. The files are in `dist/release`. `make test-deb` tries the Linux packages. GitHub installs and removes the Windows installer. Nothing there runs the macOS programs, so before a release, run `make check` on a Mac.
+
+| File in `installer` | Purpose |
+| --- | --- |
+| `tools.sh` | Downloads `rcodesign`, which signs for macOS on any computer, and compares it with a checksum. To update it, change the version and the checksums |
+| `collect.sh` | Gives the files the names that a release has |
+| `build-msi.sh`, `cryptically.wxs` | Make the Windows installer, with Docker |
+| `sign-macos.sh` | Signs the macOS programs, and sends them to Apple |
+| `finish.sh`, `cryptically.rb` | List the checksums, and make the Homebrew cask |
+
+### Setting up the repository
+
+Do this once, before the first release:
+
+- **Visibility:** public. The workflow refuses to release from a private repository, because programs could not download their checksums from it.
+- **A ruleset for `main`:** require a pull request, a linear history, and the status check `All checks passed`. Block force pushes and deletion.
+- **A ruleset for tags that match `v*`:** let only repository admins create, change or delete them. Whoever can push such a tag can publish a release.
+- **Actions:** allow only those of GitHub, and require a full commit SHA for each. Give workflows read access by default.
+- **Releases:** turn on immutable releases.
+- **Security:** turn on private vulnerability reporting, which `SECURITY.md` links to, secret scanning, push protection, CodeQL's default setup, and Dependabot's alerts and security updates.
+- **An environment named `apple`**, which only tags that match `v*` can use, with these secrets:
+  - `APPLE_CERTIFICATE_P12`: a certificate of the type **Developer ID Application**, exported with its private key as a `.p12` file, and encoded with `base64`.
+  - `APPLE_CERTIFICATE_PASSWORD`: the password of that file.
+  - `APPLE_API_KEY`: the text of the `.p8` file of a team key from App Store Connect, with the role Developer.
+  - `APPLE_API_KEY_ID` and `APPLE_API_ISSUER_ID`: the IDs that App Store Connect shows for that key.
+- **An environment named `homebrew-tap`**, which only tags that match `v*` can use, with the secret `HOMEBREW_TAP_KEY`. This is the private half of a deploy key with write access to `nehemming/homebrew-tap`.

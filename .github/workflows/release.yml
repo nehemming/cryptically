@@ -1,7 +1,9 @@
 name: Release
 
-# Pushing a version tag, such as v1.2.3, builds and publishes that version. While the repository is
-# private, GitHub offers no CodeQL scan and no attestation for it, so those steps are for later.
+# Pushing a version tag, such as v1.2.3, builds and publishes that version.
+#
+# Each job has only what it needs. The one that runs the build tools has no secrets, the one with the
+# Apple secrets cannot write to the repository, and the one that can write runs no build tools.
 on:
   push:
     tags: ["v*"]
@@ -14,12 +16,33 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  ready:
+    name: Check the repository and the tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The programs could not download their checksums from a private repository, and would not run.
+      - name: Require a public repository
+        if: ${{ github.event.repository.private }}
+        run: |
+          echo "::error::make the repository public before the first release"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check that the tag is a version, and on main
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
   check:
+    needs: ready
     uses: ./.github/workflows/ci.yml
 
   security:
     name: Require a clean CodeQL scan
-    if: ${{ !github.event.repository.private }}
+    needs: ready
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -34,12 +57,69 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-  release:
+  build:
+    name: Build
     needs: [check, security]
-    # A scan that was skipped is not a failure, but one that failed is.
-    if: ${{ !cancelled() && needs.check.result == 'success' && (needs.security.result == 'success' || github.event.repository.private && needs.security.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: false
+      - run: make release-build
+        env:
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: built
+          path: |
+            dist/metadata.json
+            dist/release
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    name: Sign for macOS
+    needs: build
+    # GitHub gives the Apple secrets to this environment only, and only for a version tag.
+    environment: apple
+    runs-on: ubuntu-latest
+    timeout-minutes: 65 # Apple usually checks a program in minutes, but can take longer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: built
+          path: dist
+      - run: make release-sign
+        env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: |
+            dist/cryptically.rb
+            dist/release
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish
+    needs: sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write # create the release
       id-token: write # prove to GitHub's signing service which workflow this is
@@ -48,45 +128,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: Check that the tag is a version, and on main
-        run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          go-version-file: go.mod
-          check-latest: true
-          cache: false
-      - name: Build, and upload a draft
-        run: make release
-        env:
-          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
-          GITHUB_TOKEN: ${{ github.token }}
-          PUBLIC_REPOSITORY: ${{ !github.event.repository.private }}
-      - name: Check that the draft has the files that were built
-        run: |
-          gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/release"
-          cmp dist/SHA256SUMS "$RUNNER_TEMP/release/SHA256SUMS"
-          cd "$RUNNER_TEMP/release" && sha256sum --check --strict SHA256SUMS
-        env:
-          GH_TOKEN: ${{ github.token }}
+          name: signed
+          path: dist
       # The list of checksums is signed too, and it cannot list itself.
-      - name: List what to sign
-        run: (cat dist/SHA256SUMS; cd dist && sha256sum SHA256SUMS) >"$RUNNER_TEMP/subjects"
+      - name: Check the files, and list what to sign
+        run: |
+          cd dist/release
+          sha256sum --check --strict SHA256SUMS
+          (cat SHA256SUMS; sha256sum SHA256SUMS) >"$RUNNER_TEMP/subjects"
       # This signs with Sigstore. There is no key to keep: GitHub vouches for this workflow instead.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         id: attest
-        if: ${{ !github.event.repository.private }}
         with:
           subject-checksums: ${{ runner.temp }}/subjects
-      - name: Add the signature to the draft, and check every file in it
-        if: ${{ !github.event.repository.private }}
+      - name: Upload a draft, and check every file in it
         run: |
-          cp "$BUNDLE" "$RUNNER_TEMP/cryptically.sigstore.json"
-          gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/cryptically.sigstore.json"
-          gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/signed"
-          .github/verify-release.sh "$RUNNER_TEMP/signed" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$GITHUB_SHA"
+          cp "$BUNDLE" dist/release/cryptically.sigstore.json
+          options=(--draft --verify-tag --generate-notes --title "$GITHUB_REF_NAME")
+          [[ "$GITHUB_REF_NAME" != *-* ]] || options+=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" "${options[@]}" dist/release/*
+          gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/release"
+          .github/verify-release.sh "$RUNNER_TEMP/release" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$GITHUB_SHA"
         env:
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
           GH_TOKEN: ${{ github.token }}
@@ -94,3 +158,30 @@ jobs:
         run: gh release edit "$GITHUB_REF_NAME" --draft=false
         env:
           GH_TOKEN: ${{ github.token }}
+
+  homebrew:
+    name: Update the Homebrew tap
+    needs: publish
+    # Homebrew has no pre-releases, so everybody would get one.
+    if: ${{ !contains(github.ref_name, '-') }}
+    # GitHub gives the key to this environment only, and only for a version tag.
+    environment: homebrew-tap
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: nehemming/homebrew-tap
+          # This key can write to the tap, and to nothing else.
+          ssh-key: ${{ secrets.HOMEBREW_TAP_KEY }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: ${{ runner.temp }}/signed
+      - run: |
+          cp "$RUNNER_TEMP/signed/cryptically.rb" Casks
+          git config user.name "Neil Hemming"
+          git config user.email neil@nehemming.uk
+          git add Casks/cryptically.rb
+          git diff --cached --quiet || git commit -m "feat: cryptically $GITHUB_REF_NAME"
+          git push

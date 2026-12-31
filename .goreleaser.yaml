@@ -1,4 +1,5 @@
-# Builds the programs of a release. See "Releasing" in CONTRIBUTING.md.
+# Builds the programs of a release, and the packages for Linux. The scripts in installer do the rest,
+# and only the workflow publishes. See "Releasing" in CONTRIBUTING.md.
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
 version: 2
 
@@ -16,26 +17,39 @@ builds:
       - -s -w
       - -X main.version=v{{ .Version }}
       - -X main.commit={{ .FullCommit }}
-      # Only a public release is official. It checks itself against its published checksum, which it
-      # could not download from a private repository.
-      - -X main.official={{ if and (not .IsSnapshot) (eq (envOrDefault "PUBLIC_REPOSITORY" "") "true") }}yes{{ else }}no{{ end }}
+      # Only a real release is official. It checks itself against its published checksum.
+      - -X main.official={{ if .IsSnapshot }}no{{ else }}yes{{ end }}
 
 # The programs are published as they are, so that a checksum is of the program itself.
 archives:
   - formats: [binary]
-    name_template: cryptically-{{ .Os }}-{{ .Arch }}
+    name_template: &name cryptically-{{ .Os }}-{{ .Arch }}
 
+nfpms:
+  - formats: [deb]
+    file_name_template: *name
+    section: utils
+    maintainer: Neil Hemming <neil@nehemming.uk>
+    description: |-
+      Encrypts files with post-quantum cryptography
+      Files are encrypted with a public key, and decrypted with a private key.
+    homepage: https://github.com/nehemming/cryptically
+    license: MIT
+    bindir: /usr/bin
+    # A release needs these to download its published checksum.
+    dependencies: [ca-certificates]
+    contents:
+      - {src: LICENSE, dst: /usr/share/doc/cryptically/copyright, file_info: {mode: 0644}}
+
+# Signing changes the macOS programs, so finish.sh lists the checksums after that.
 checksum:
-  name_template: SHA256SUMS
+  disable: true
 
 release:
-  github: {owner: nehemming, name: cryptically}
-  # The workflow publishes it, once the programs are checked.
-  draft: true
-  prerelease: auto
+  disable: true
 
 changelog:
-  use: github-native
+  disable: true
 
 snapshot:
   version_template: "{{ incpatch .Version }}-snapshot-{{ .ShortCommit }}{{ if .IsGitDirty }}-dirty{{ end }}"

@@ -204,9 +204,7 @@ Do this with the copy of the private key that you will rely on later, such as th
 
 `cryptically version` prints the version, the commit and the checksum of the program that is running.
 
-A copy from a **public release** checks itself the first time it runs, against the checksums on GitHub, and stops if they differ. Only `version`, `verify` and `help` work before that. It sends nothing except the request for that list, and remembers the result. On a computer without a connection, give it the list: `cryptically verify SHA256SUMS`.
-
-A release from a private repository does not check itself, because it could not download the list. Use `cryptically verify SHA256SUMS` with the file from the release.
+A copy from a release checks itself the first time it runs, against the checksums on GitHub, and stops if they differ. Only `version`, `verify` and `help` work before that. It sends nothing except the request for that list, and remembers the result. On a computer without a connection, give it the list: `cryptically verify SHA256SUMS`.
 
 This finds a damaged or mixed-up download. It cannot find a program that was rewritten to skip the check. For that, use another tool that you trust, before you run the program:
 
@@ -215,4 +213,6 @@ gh attestation verify cryptically-darwin-arm64 --repo nehemming/cryptically \
   --signer-workflow nehemming/cryptically/.github/workflows/release.yml --source-ref refs/tags/v1.0.0
 ```
 
-Use the version that you downloaded in place of `v1.0.0`. This proves that the release workflow of this repository made the file from that version. It works for public releases only.
+Use the version that you downloaded in place of `v1.0.0`. This proves that the release workflow of this repository made the file from that version.
+
+Releases are built on GitHub. The build has no access to secrets, and cannot write to the repository. The macOS programs are signed with a certificate from Apple, and Apple checks them for malware. The Windows programs and the installer have no publisher's signature, so Windows warns about them.

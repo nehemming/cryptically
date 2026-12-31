@@ -24,7 +24,8 @@ One program, `cryptically`, replaces `gocrypt` and `gokeygen`, and the package `
 - An optional passphrase for private keys, which Argon2id and AES-256-GCM then protect, and a command to change it.
 - `--as`, to choose the name of a decrypted file.
 - `--name`, to decrypt a file that was renamed.
-- `version` and `verify`. A copy from a public release checks itself.
+- `version` and `verify`. A copy from a release checks itself.
+- Signed programs for macOS, a Homebrew cask, packages for Ubuntu and Debian, and an installer for Windows.
 - Ctrl-C stops everything, and leaves no unfinished files.
 
 ### Security
