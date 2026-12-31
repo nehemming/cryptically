@@ -1,0 +1,91 @@
+# The file format
+
+This is format 1, for anyone who writes another program for it. Numbers are big-endian. `|` joins bytes, and `\0` is a zero byte.
+
+## An encrypted file
+
+```text
+salt 16 | mark 16 | encapsulated secret | MAC 32 | chunk | chunk | ...
+```
+
+- **salt** is random.
+- **mark** is the first 16 bytes of `SHA-256("cryptically/v1 mark\0" | form | "\0" | salt)`. The form is `mlkem768-x25519`, `rsa-oaep-sha256` or `part`. It says what the file is, without the same bytes at the start of every file.
+- **encapsulated secret** depends on the form:
+  - `mlkem768-x25519`: the 1120 bytes that HPKE (RFC 9180) makes with the KEM MLKEM768-X25519 (X-Wing), HKDF-SHA256 and the export-only AEAD. The HPKE info is the *binding*. The secret is the 32 bytes that it exports for the context `cryptically/v1`.
+  - `rsa-oaep-sha256`: a random secret of 32 bytes, encrypted with RSA-OAEP, SHA-256 and the label `cryptically/v1`. It is as long as the modulus.
+- The **binding** is `"cryptically/v1\0" | form | "\0" | name`, where the name is that of the file without its last extension.
+- HKDF-SHA256 makes 64 bytes from the secret, the salt, and the binding as its info. The first 32 are the key for the MAC, and the others are the key for the content.
+- **MAC** is HMAC-SHA256 of everything before it.
+
+Each **chunk** is 65,536 bytes of content, encrypted with AES-256-GCM, and a tag of 16 bytes. Only the last can be shorter, and none is empty. The nonce is 3 zero bytes, the number of the chunk from 0 in 8 bytes, and then 1 for the last chunk or 0 for the others.
+
+The chunks together have this in them:
+
+```text
+kind 1 | compression 1 | length of the file name 2 | file name | content | SHA-256 of the content 32
+```
+
+The kind is 0 for a file and 1 for a manifest. The compression is 0 for none and 1 for DEFLATE (RFC 1951). The checksum is of the content before it is compressed.
+
+A reader must refuse a file name that could lead to another directory. The sender chose it.
+
+## Text
+
+A file can be base64 with padding, in lines of 64 characters. Nothing says so, except that the start only makes sense when it is decoded.
+
+## Split files
+
+Each part is a header and a slice of an encrypted file:
+
+```text
+salt 16 | mark 16 | slice
+```
+
+Without a manifest, the names end in `-001`, `-002` and so on before the extension, and the name in the binding is what comes before that.
+
+A manifest is an encrypted file of its own, with this JSON as its content:
+
+```json
+{
+  "version": 1,
+  "boundName": "the name in the binding of the parts, which is random",
+  "parts": [{"name": "FILE.encoded", "size": 1048576, "sha256": "..."}]
+}
+```
+
+## Key files
+
+All of them are PEM.
+
+| Type of block | Content |
+| --- | --- |
+| `PUBLIC KEY` | RSA, as PKIX |
+| `PRIVATE KEY` | RSA, as PKCS #8. Files from gokeygen have PKCS #1 here, and can have the old PEM encryption |
+| `CRYPTICALLY PQ PUBLIC KEY` | The public key of HPKE, 1216 bytes |
+| `CRYPTICALLY PQ PRIVATE KEY` | The private key of HPKE, a seed of 32 bytes |
+| `CRYPTICALLY PROTECTED PRIVATE KEY` | Another PEM block, encrypted with a passphrase |
+
+A protected key is a header, and then the ciphertext of AES-256-GCM, which has the header as its additional data:
+
+```text
+version 1 | passes 4 | memory in KiB 4 | threads 1 | salt 16 | nonce 12 | ciphertext
+```
+
+The version is 1. Argon2id makes the key of 32 bytes from the passphrase, the salt and those settings. New keys use 3 passes, 256 MiB and 4 threads.
+
+A fingerprint is `SHA256:` and then the base64 of `SHA-256(form | "\0" | key)`. The key is the public key of HPKE, or an RSA key as PKCS #1.
+
+## QR codes
+
+Each code has this text in it, in the alphanumeric mode:
+
+```text
+CRYPTQ1:ID:NUMBER:TOTAL:DATA:CHECK
+```
+
+- **ID** is the first 16 bytes of the SHA-256 of the file.
+- **NUMBER** is from 1 to **TOTAL**, which is at most 999.
+- **DATA** is at most 600 bytes of the file.
+- **CHECK** is the first 5 bytes of the SHA-256 of all of the text before it, with the last colon.
+
+ID, DATA and CHECK are base32 without padding. The expression `CRYPTQ1:[A-Z2-7]{26}:\d{1,3}:\d{1,3}:[A-Z2-7]{2,960}:[A-Z2-7]{8}` finds the codes, even if nothing separates them.

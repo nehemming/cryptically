@@ -1,0 +1,41 @@
+# Builds the programs of a release. See "Releasing" in CONTRIBUTING.md.
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+version: 2
+
+project_name: cryptically
+
+builds:
+  - main: ./cmd/cryptically
+    goos: [darwin, linux, windows]
+    goarch: [amd64, arm64]
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath, -mod=readonly]
+    # The same commit always makes the same program, on any computer.
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -s -w
+      - -X main.version=v{{ .Version }}
+      - -X main.commit={{ .FullCommit }}
+      # Only a public release is official. It checks itself against its published checksum, which it
+      # could not download from a private repository.
+      - -X main.official={{ if and (not .IsSnapshot) (eq (envOrDefault "PUBLIC_REPOSITORY" "") "true") }}yes{{ else }}no{{ end }}
+
+# The programs are published as they are, so that a checksum is of the program itself.
+archives:
+  - formats: [binary]
+    name_template: cryptically-{{ .Os }}-{{ .Arch }}
+
+checksum:
+  name_template: SHA256SUMS
+
+release:
+  github: {owner: nehemming, name: cryptically}
+  # The workflow publishes it, once the programs are checked.
+  draft: true
+  prerelease: auto
+
+changelog:
+  use: github-native
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-snapshot-{{ .ShortCommit }}{{ if .IsGitDirty }}-dirty{{ end }}"

@@ -1,0 +1,85 @@
+# These run on Linux and Windows only. Run "make check" on a Mac to test there.
+name: CI
+
+on:
+  # The release workflow runs these checks first.
+  workflow_call:
+  pull_request:
+  push:
+    branches: [main]
+  # Weekly, so a newly published vulnerability is found without a push.
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: make ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [deps-check fmt-check, build-platforms, release-check snapshot, cover, test-race, fuzz, vuln]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - run: make ${{ matrix.target }}
+
+  test:
+    name: Tests on ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: Linux, os: ubuntu-latest}
+          - {name: Windows, os: windows-latest}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+      - run: go run ./cmd/cryptically version
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - run: make lint
+
+  # The one check that a pull request has to pass, so that GitHub's settings need only its name.
+  passed:
+    name: All checks passed
+    if: always()
+    needs: [check, test, lint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every job succeeded
+        run: |
+          echo "$RESULTS"
+          [[ "$RESULTS" == "success success success" ]]
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}

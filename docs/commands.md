@@ -1,0 +1,159 @@
+# Commands
+
+Options are in the POSIX and GNU style. One dash is for letters, which can be together, and two are for words: `-rzk me_public.pem` is the same as `--random --compress --key me_public.pem`. Options can be before or after the files. After `--`, everything is a file.
+
+Sizes are in bytes, or end in `K`, `M` or `G` for multiples of 1024.
+
+No command replaces a file unless you use `--force`, and `keygen` never does. Ctrl-C stops any command. It leaves no unfinished files.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | It worked |
+| 1 | It failed |
+| 2 | The command line is wrong |
+| 130 | You pressed Ctrl-C |
+
+## Passphrases
+
+A command that needs a passphrase takes it from the first of these that is there:
+
+1. `--passphrase-file`, or standard input if that is `-`. A line break at the end is not part of it.
+2. The environment variable `CRYPTICALLY_PASSPHRASE`.
+3. You, in the terminal.
+
+A new passphrase needs at least 12 characters.
+
+## cryptically keygen
+
+`cryptically keygen NAME...`
+
+Makes `NAME_private.pem` and `NAME_public.pem` for each name, all with the same passphrase, and prints their fingerprints.
+
+| Option | |
+| --- | --- |
+| `-t`, `--type TYPE` | `pq` for post-quantum, or `rsa` for RSA with 4096 bits. The default is in the [configuration](configuration.md), or `pq` |
+| `-p`, `--passphrase-file FILE` | Read the passphrase from a file |
+| `--no-passphrase` | Do not protect the private key |
+
+## cryptically encrypt
+
+`cryptically encrypt --key PUBLIC FILE...`
+
+Encrypts each file, and leaves the original as it is. `-` is standard input. It prints the SHA-256 checksum of the original.
+
+| Option | |
+| --- | --- |
+| `-k`, `--key FILE` | The public key of whoever will read this. Required |
+| `-o`, `--output DIRECTORY` | Where to put the encrypted files |
+| `-r`, `--random` | Give them random names, which are then needed to decrypt |
+| `--prefix TEXT` | Start random names with this |
+| `-z`, `--compress` | Make the content smaller first, with DEFLATE, the method of zip files |
+| `-s`, `--split SIZE` | Split into files of at most this size |
+| `-t`, `--text` | Write base64 text, to paste into a message. It is a third larger |
+| `-e`, `--extension TEXT` | What names end with. The default is in the configuration, or `.encoded` |
+| `-f`, `--force` | Replace files that are already there |
+
+### Split files
+
+With `--random`, each part has a random name, and so does a **manifest**. The manifest is encrypted too. It has the names of the parts in order, their checksums, and a secret without which the parts cannot be decrypted. All of the files look alike, so note which one is the manifest.
+
+Without `--random`, the parts are `notes.txt-001.encoded`, `notes.txt-002.encoded` and so on. The numbers give the order, so there is no manifest. If parts of an earlier and longer split are there, remove them first.
+
+## cryptically decrypt
+
+`cryptically decrypt --key PRIVATE FILE...`
+
+Decrypts each file, gives it its original name, and prints its checksum. For a split file, give it the manifest, or any numbered part. All of the parts have to be in the same directory. `decrypt *.encoded` works too.
+
+It also reads files that `gocrypt` made.
+
+| Option | |
+| --- | --- |
+| `-k`, `--key FILE` | Your private key |
+| `-p`, `--passphrase-file FILE` | Read its passphrase from a file |
+| `-o`, `--output DIRECTORY` | Where to put the decrypted files |
+| `-n`, `--name NAME` | The name that the encrypted file had, if it was renamed |
+| `--as NAME` | The name for the decrypted file. It is needed if the original name is not safe to use, or starts with a dot, such as `.env` |
+| `-c`, `--stdout` | Write the content to standard output. If the exit code is not 0, do not use what it wrote, because the end could be missing |
+| `--max-size SIZE` | The most that a compressed file can expand to. The default is `10G` |
+| `-f`, `--force` | Replace files that are already there, but never your key or the encrypted files |
+
+## cryptically key show
+
+`cryptically key show FILE...`
+
+Shows the type and the fingerprint of public or private keys. Compare the fingerprint of a public key with its owner before you use it.
+
+| Option | |
+| --- | --- |
+| `-p`, `--passphrase-file FILE` | Read the passphrase of a private key from a file |
+
+## cryptically key public
+
+`cryptically key public FILE`
+
+Prints the public key that belongs to a private key, if you have lost it.
+
+| Option | |
+| --- | --- |
+| `-p`, `--passphrase-file FILE` | Read the passphrase of the private key from a file |
+
+## cryptically key passphrase
+
+`cryptically key passphrase FILE`
+
+Changes the passphrase of a private key, in place. It asks for the new one, or reads it from `--new-passphrase-file`, and never takes that from `CRYPTICALLY_PASSPHRASE`. This also replaces the weak protection of keys from `gokeygen`. Older copies of the file still open with the old passphrase.
+
+| Option | |
+| --- | --- |
+| `-p`, `--passphrase-file FILE` | Read the present passphrase from a file |
+| `--new-passphrase-file FILE` | Read the new passphrase from a file |
+| `--no-passphrase` | Remove the protection |
+
+## cryptically qr make
+
+`cryptically qr make FILE...`
+
+Makes a PNG picture of a QR code for every 600 bytes of a file, up to about 585 KB. **This does not encrypt**, so use it for files that are encrypted already.
+
+The name of the file is not in the codes or the names of the pictures, and it is needed to decrypt the file.
+
+| Option | |
+| --- | --- |
+| `-o`, `--output DIRECTORY` | Where to put the pictures |
+| `-f`, `--force` | Replace files that are already there |
+
+## cryptically qr join
+
+`cryptically qr join --output FILE TEXT...`
+
+Makes the file again from text files with what a QR reader found, or `-` for standard input. The codes can be in any order and more than once, with other text between them. It says which are missing.
+
+| Option | |
+| --- | --- |
+| `-o`, `--output FILE` | The file to make. Give it the name that the encrypted file had. Required |
+| `-f`, `--force` | Replace a file that is already there |
+
+## cryptically config
+
+`cryptically config`
+
+Shows the [settings](configuration.md) that apply, and where the configuration file is.
+
+## cryptically version
+
+`cryptically version`
+
+Prints the version, the commit and the SHA-256 checksum of this copy of the program.
+
+## cryptically verify
+
+`cryptically verify [SHA256SUMS]`
+
+Checks that this copy is the published one, against the release on GitHub that has its version. Give it the `SHA256SUMS` of that release instead if the computer has no connection, or if the repository is private.
+
+## cryptically help
+
+`cryptically help [COMMAND]`
+
+Describes a command. `--help` and `-h` do the same.
