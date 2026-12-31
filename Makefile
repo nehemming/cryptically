@@ -6,8 +6,8 @@ GORELEASER_VERSION := v2.20.7
 GOLANGCI         := bin/golangci-lint-$(GOLANGCI_VERSION)
 GORELEASER       := $(GO) run github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION)
 GOVULNCHECK      := $(GO) run golang.org/x/vuln/cmd/govulncheck@$(VULN_VERSION)
-# Some errors, such as a full disk, cannot be tested, and nor can asking in a real terminal.
-MIN_COVERAGE     := 90
+# What is left is mostly errors that the standard library says are possible, and that never happen.
+MIN_COVERAGE     := 95
 FUZZTIME         ?= 15s
 SOURCES          := *.go cmd internal qr
 PLATFORMS        := darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 linux/386 windows/amd64 windows/arm64

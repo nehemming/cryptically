@@ -1,0 +1,210 @@
+package cli_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"syscall"
+	"testing"
+
+	"github.com/nehemming/cryptically/internal/interrupt"
+	"github.com/nehemming/cryptically/internal/release"
+	"github.com/nehemming/cryptically/qr"
+)
+
+// TestQRCycle takes an encrypted file through QR codes and back.
+func TestQRCycle(t *testing.T) {
+	p := start(t)
+	p.run(0, "keygen", "--no-passphrase", "me")
+	p.write("wallet", "an address")
+
+	file := made(p.run(0, "encrypt", "-r", "-k", "me_public.pem", "wallet"))[0]
+
+	texts, err := qr.Split([]byte(p.read(file)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p.run(0, "qr", "make", file)
+
+	// This is what a reader finds in the pictures, in two scans and with one code twice.
+	p.write("one", texts[len(texts)-1]+"\n"+texts[0])
+	p.app.Stdin = strings.NewReader(strings.Join(texts, " "))
+
+	if err := os.Mkdir("out", 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	p.run(0, "qr", "join", "-o", filepath.Join("out", file), "one", "-")
+
+	if got := p.run(0, "decrypt", "-c", "-k", "me_private.pem", filepath.Join("out", file)); got != "an address" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestNoSecondChance(t *testing.T) {
+	p := start(t)
+	p.write("scan", "x")
+
+	texts, err := qr.Split([]byte("content"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p.write("scan", texts[0])
+	p.write("taken", "theirs")
+	p.run(1, "qr", "join", "-o", "taken", "scan")
+	p.wantError("already exists")
+
+	if got := p.read("taken"); got != "theirs" {
+		t.Errorf("got %q", got)
+	}
+
+	p.run(0, "qr", "join", "-f", "-o", "taken", "scan")
+
+	if got := p.read("taken"); got != "content" {
+		t.Errorf("got %q", got)
+	}
+}
+
+// TestCanceled runs commands when Ctrl-C was pressed already.
+func TestCanceled(t *testing.T) {
+	p := start(t)
+	p.run(0, "keygen", "--no-passphrase", "me")
+	p.write("a", "content")
+	p.write("new", passphrase)
+
+	before := p.read("me_private.pem")
+	files, _ := os.ReadDir(".")
+
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cancel(&interrupt.Error{Signal: syscall.SIGINT})
+
+	for _, args := range [][]string{
+		{"encrypt", "-k", "me_public.pem", "a"},
+		{"qr", "make", "a"},
+		{"keygen", "--no-passphrase", "you"},
+		{"key", "passphrase", "--new-passphrase-file", "new", "me_private.pem"},
+	} {
+		if got := p.app.Run(ctx, args); got != 130 {
+			t.Errorf("%q: got %d", args, got)
+		}
+	}
+
+	if left, _ := os.ReadDir("."); len(left) != len(files) || p.read("me_private.pem") != before {
+		t.Errorf("got %v", left)
+	}
+}
+
+func TestArguments(t *testing.T) {
+	p := start(t)
+	p.run(0, "keygen", "--no-passphrase", "me")
+	p.write("-r", "a file with the name of an option")
+
+	if got := made(p.run(0, "encrypt", "-k", "me_public.pem", "--", "-r")); len(got) != 1 || got[0] != "-r.encoded" {
+		t.Errorf("got %q", got)
+	}
+
+	p.run(2, "encrypt", "-x", "a")
+	p.wantError("unknown option -x")
+	p.run(2, "encrypt", "--force=yes", "a")
+	p.wantError("does not take a value")
+	p.run(2, "version", "-V")
+	p.run(1, "decrypt", "-k", "me_public.pem", "--", "-r.encoded")
+	p.wantError("this is a public key")
+
+	// A name with a code for the terminal in it is shown, and does nothing.
+	p.run(1, "encrypt", "-k", "me_public.pem", "\x1b[2J")
+
+	if text := p.err.String(); strings.Contains(text, "\x1b") || !strings.Contains(text, `\x1b[2J`) {
+		t.Errorf("got %q", text)
+	}
+}
+
+func TestPassphraseSources(t *testing.T) {
+	p := start(t)
+	p.answers = []string{passphrase} // and then nobody is there
+	p.run(1, "keygen", "me")
+	p.run(1, "keygen", "-p", ".", "me") // a directory
+	p.write("short", "short")
+	p.run(1, "keygen", "-p", "short", "me")
+	p.wantError("too short")
+
+	if files, _ := os.ReadDir("."); len(files) != 1 {
+		t.Errorf("left %v", files)
+	}
+
+	t.Setenv("CRYPTICALLY_PASSPHRASE", passphrase)
+	p.run(0, "keygen", "me")
+	p.run(0, "key", "public", "me_private.pem")
+	t.Setenv("CRYPTICALLY_PASSPHRASE", "")
+	p.run(1, "key", "public", "me_private.pem") // nobody is there
+	p.run(1, "key", "passphrase", "me_private.pem")
+	p.run(1, "key", "passphrase", "none")
+	p.run(1, "key", "passphrase", ".")
+	p.run(1, "decrypt", "-k", "none", "a")
+	p.run(1, "decrypt", "-k", "me_private.pem", "--signer", "none", "a")
+
+	t.Setenv("CRYPTICALLY_PASSPHRASE", passphrase)
+	p.run(1, "key", "passphrase", "--new-passphrase-file", "short", "me_private.pem")
+	p.wantError("too short")
+
+	// Only one half of a pair is there.
+	if err := os.Remove("me_private.pem"); err != nil {
+		t.Fatal(err)
+	}
+
+	p.run(1, "keygen", "me")
+	p.wantError("me_public.pem")
+
+	if _, err := os.Stat("me_private.pem"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestNoHome(t *testing.T) {
+	p := start(t)
+	sum := regexp.MustCompile(`sha256\s+(\S+)`).FindStringSubmatch(p.run(0, "version"))[1]
+	p.write("sums", sum+"  "+release.FileName(runtime.GOOS, runtime.GOARCH)+"\n")
+
+	for _, name := range []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_STATE_HOME"} {
+		t.Setenv(name, "")
+	}
+
+	p.run(1, "config")
+	p.wantError("find configuration")
+	p.run(1, "keygen", "--no-passphrase", "me")
+	p.run(1, "verify", "sums")
+
+	p.app.Official = true
+	p.run(2, "help", "encrypt", "extra")
+	p.run(1, "config")
+	p.wantError("check this copy")
+
+	p.app.Official = false
+	t.Setenv("CRYPTICALLY_CONFIG", "none")
+	p.run(1, "config")
+}
+
+// TestTamperedCopy is a released program that somebody changed.
+func TestTamperedCopy(t *testing.T) {
+	p := start(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("0", 64) + "  " + release.FileName(runtime.GOOS, runtime.GOARCH) + "\n"))
+	}))
+	defer server.Close()
+
+	p.app.Official, p.app.Releases = true, server.URL
+	p.run(1, "keygen", "--no-passphrase", "me")
+	p.wantError("NOT THE PUBLISHED ONE")
+
+	if files, _ := os.ReadDir("."); len(files) > 0 {
+		t.Errorf("it made %v", files)
+	}
+}

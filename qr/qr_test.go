@@ -3,8 +3,12 @@ package qr_test
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base32"
 	"errors"
+	"fmt"
 	"image/png"
+	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -125,4 +129,39 @@ func FuzzJoin(f *testing.F) {
 			t.Errorf("it joined what cannot be split: %v", err)
 		}
 	})
+}
+
+// crafted returns a code whose checksum is right, whatever it says.
+func crafted(id string, number, total int, data string) string {
+	text := fmt.Sprintf("CRYPTQ1:%s:%d:%d:%s:", id, number, total, data)
+	sum := sha256.Sum256([]byte(text))
+
+	return text + base32.StdEncoding.EncodeToString(sum[:5])
+}
+
+func TestCraftedCodes(t *testing.T) {
+	id := strings.Repeat("A", 26)
+
+	for name, text := range map[string]string{
+		"no such number":     crafted(id, 3, 2, "ME"),
+		"number zero":        crafted(id, 0, 1, "ME"),
+		"no codes in all":    crafted(id, 1, 0, "ME"),
+		"different totals":   crafted(id, 1, 2, "ME") + crafted(id, 2, 3, "ME"),
+		"not base32":         crafted(id, 1, 1, "MEE"),
+		"of another content": crafted(id, 1, 1, "ME"),
+	} {
+		if data, err := qr.Join(text); !errors.Is(err, qr.ErrDamaged) {
+			t.Errorf("%s: got %q, %v", name, data, err)
+		}
+	}
+}
+
+func TestPictureCannotBeWritten(t *testing.T) {
+	_, texts := split(t, 10)
+	reader, writer := io.Pipe()
+	_ = reader.Close()
+
+	if err := qr.WritePNG(writer, texts[0]); !errors.Is(err, io.ErrClosedPipe) {
+		t.Errorf("got %v", err)
+	}
 }

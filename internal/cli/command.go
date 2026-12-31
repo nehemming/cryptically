@@ -96,20 +96,22 @@ func (a *App) help(ctx context.Context, args []string) error {
 		return nil
 	}
 
+	var (
+		found command
+		ok    bool
+	)
+
 	group := commands()
 
-	for i, name := range args {
-		found, ok := find(group, name)
-		if !ok {
+	for _, name := range args {
+		if found, ok = find(group, name); !ok {
 			return fmt.Errorf("%w: there is no command %q (see cryptically --help)", ErrUsage, strings.Join(args, " "))
 		}
 
-		if group = found.parts; i == len(args)-1 {
-			return found.start(a, ctx, []string{"--help"})
-		}
+		group = found.parts
 	}
 
-	return nil
+	return found.start(a, ctx, []string{"--help"})
 }
 
 // usage is the help for cryptically itself.

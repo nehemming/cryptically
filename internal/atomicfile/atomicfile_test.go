@@ -189,3 +189,53 @@ func TestOpenMissing(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+// TestLostTemporary has another program remove the new file before it gets its name.
+func TestLostTemporary(t *testing.T) {
+	for _, overwrite := range []bool{false, true} {
+		dir := t.TempDir()
+
+		group, err := atomicfile.Open(dir, overwrite)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		file, err := group.Create("a", atomicfile.Private)
+		if err != nil || file.Close() != nil {
+			t.Fatal(err)
+		}
+
+		entries, err := os.ReadDir(dir)
+		if err != nil || len(entries) != 1 || os.Remove(filepath.Join(dir, entries[0].Name())) != nil {
+			t.Fatal(entries, err)
+		}
+
+		if err := group.Commit(); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("overwrite %t: got %v", overwrite, err)
+		}
+
+		group.Close()
+
+		if count(t, dir) != 0 {
+			t.Errorf("overwrite %t: left %d files", overwrite, count(t, dir))
+		}
+	}
+}
+
+func TestCloseTwice(t *testing.T) {
+	group, err := atomicfile.Open(t.TempDir(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer group.Close()
+
+	file, err := group.Create("a", atomicfile.Private)
+	if err != nil || file.Close() != nil {
+		t.Fatal(err)
+	}
+
+	if err := file.Close(); !errors.Is(err, fs.ErrClosed) {
+		t.Errorf("got %v", err)
+	}
+}
