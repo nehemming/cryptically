@@ -12,7 +12,7 @@
 | Package | Purpose |
 | --- | --- |
 | `cryptically` | The library: keys, the format, and files |
-| `qr` | QR codes, for any program that makes or reads them |
+| `qr` | Creates QR code images, and rebuilds a file from scanned text. Does not read images, because that needs too many dependencies |
 | `cmd/cryptically` | The program |
 | `internal/cli` | The commands |
 | `internal/config` | The settings |

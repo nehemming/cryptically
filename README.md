@@ -16,7 +16,7 @@ To receive encrypted files from someone, send them your public key. For files of
 - Private keys protected by a passphrase
 - Optional signatures, which show who encrypted a file
 - Random file names, compression, and splitting into parts
-- Conversion to QR codes and back
+- QR code images of encrypted files
 
 ## Install
 
@@ -161,15 +161,17 @@ cryptically decrypt --key me_private.pem video.mp4-001.encoded
 
 Adding `--random` gives every part a random name, which hides their order. An extra encrypted file, the manifest, records that order and is required for decryption. Look for the line marked `manifest` in the output, and pass that file to `decrypt`.
 
-## Use QR codes
+## Create QR codes
 
-Files can be carried to or from a computer with no network connection as QR codes. Encrypt the file first, because the codes themselves add no protection:
+An encrypted file can be turned into QR codes, for example to carry it from a computer with no network connection. Encrypt the file first, because the codes themselves add no protection:
 
 ```bash
 cryptically qr make notes.txt.encoded
 ```
 
-Every 600 bytes becomes one PNG image. Scan the images in any order with a QR code reader, save the text in a file such as `scan.txt`, and rebuild the encrypted file:
+Every 600 bytes becomes one PNG image.
+
+Reading the images requires a separate QR code reader, as cryptically does not include one. Save the text from the reader in a file such as `scan.txt`, with the codes in any order, and rebuild the encrypted file from it:
 
 ```bash
 cryptically qr join --output notes.txt.encoded scan.txt
@@ -220,7 +222,7 @@ if err != nil {
 result, err := cryptically.EncryptFile(ctx, "notes.txt", key, cryptically.EncryptOptions{})
 ```
 
-For data that is not in a file, use `NewWriter` and `NewReader`. QR codes have their own package, `qr`. Run `go doc -all github.com/nehemming/cryptically` for the full reference.
+For data that is not in a file, use `NewWriter` and `NewReader`. QR code images are created by a separate package, `qr`. Run `go doc -all github.com/nehemming/cryptically` for the full reference.
 
 ## Documentation
 

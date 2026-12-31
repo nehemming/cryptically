@@ -1,4 +1,5 @@
-// Package qr turns a file into QR codes, and what a reader finds in those back into the file.
+// Package qr turns a file into QR codes, and rebuilds the file from their text. It does not read
+// images: that needs a separate QR code reader.
 //
 // Each code has a text such as
 //

@@ -133,7 +133,7 @@ The name of the file is not in the codes or the names of the pictures, and it is
 
 `cryptically qr join --output FILE TEXT...`
 
-Makes the file again from text files with what a QR reader found, or `-` for standard input. The codes can be in any order and more than once, with other text between them. It says which are missing.
+Rebuilds the file from the text of its QR codes. cryptically does not read images, so scan them with a separate QR code reader first. Give this command the text files that have the result, or `-` for standard input. The codes can be in any order and more than once, with other text between them. It says which are missing.
 
 | Option | |
 | --- | --- |
