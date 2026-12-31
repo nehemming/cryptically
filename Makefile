@@ -27,7 +27,7 @@ help: ## List the targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 .PHONY: check
-check: deps-check fmt-check build-platforms release-check lint cover test-race fuzz vuln ## Run everything CI runs
+check: deps-check fmt-check build-platforms release-check lint cover test-race fuzz independent vuln ## Run everything CI runs
 
 .PHONY: deps-check
 deps-check: ## Fail if go.mod is not tidy or cryptically has gained a dependency
@@ -106,6 +106,15 @@ fuzz: ## Run each fuzz test for FUZZTIME
 	$(GO) test -run '^$$' -fuzz '^FuzzJoinSet$$' -fuzztime $(FUZZTIME) ./qr
 	$(GO) test -run '^$$' -fuzz '^FuzzJoinShares$$' -fuzztime $(FUZZTIME) ./qr
 	$(GO) test -run '^$$' -fuzz '^FuzzReadPNG$$' -fuzztime $(FUZZTIME) ./qr
+
+# This image has Python and OpenSSL 3.5.
+INDEPENDENT_IMAGE := golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50
+
+.PHONY: independent
+independent: ## Decrypt files with a separate program, which has no code from here. This needs Docker
+	GOOS=linux $(GO) build -trimpath -o bin/independent/cryptically ./cmd/cryptically
+	docker run --rm --network none -v '$(CURDIR)/testdata:/testdata:ro' -v '$(CURDIR)/bin/independent:/program:ro' \
+		$(INDEPENDENT_IMAGE) python3 /testdata/independent/check.py /program/cryptically /testdata/v1
 
 .PHONY: vuln
 vuln: ## Scan for known vulnerabilities, test code included
