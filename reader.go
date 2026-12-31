@@ -34,6 +34,7 @@ type ReaderOptions struct {
 type Reader struct {
 	fileName string
 	manifest bool
+	signed   bool
 	body     io.Reader // without the checksum, and expanded
 	tail     *tailReader
 	rest     *bufio.Reader // what follows compressed content, which has to be nothing
@@ -153,6 +154,7 @@ func (r *Reader) describe(from io.Reader, options ReaderOptions) error {
 	r.body = r.tail
 
 	if start[0] == kindSigned {
+		r.signed = true
 		r.tail.size += signerSize + signatureSize
 	} else if options.Signer != nil && start[0] == kindFile {
 		return ErrUnsigned
@@ -181,6 +183,9 @@ func (r *Reader) FileName() string { return r.fileName }
 
 // SHA256 returns the checksum of what was read, in hexadecimal.
 func (r *Reader) SHA256() string { return hex.EncodeToString(r.sum.Sum(nil)) }
+
+// Signed reports whether the content has a signature, which can still be wrong.
+func (r *Reader) Signed() bool { return r.signed }
 
 // Signer returns the fingerprint of whoever the content says has signed it, or "" if it is not signed.
 // It is known only once Read has returned [io.EOF]. Unless [Reader.Verified] is true, nothing has checked

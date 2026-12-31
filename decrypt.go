@@ -71,36 +71,9 @@ type Decrypted struct {
 // DecryptFile decrypts a file. For a split file, give it the manifest, or any part if there is none.
 // It also reads files that gocrypt made. The key can be nil only for one of those that is not encrypted.
 //
-// If there is a signer to check, Output gets nothing until the signature is known to be right. Until
-// then, the content is in a temporary file, which is encrypted.
+// If there is a signature to check, Output gets nothing until that is known to be right. Until then, the
+// content is in a temporary file, which is encrypted.
 func DecryptFile(ctx context.Context, path string, key *PrivateKey, options DecryptOptions) (Decrypted, error) {
-	if options.Signer == nil || options.Output == nil {
-		return decryptFile(ctx, path, key, options)
-	}
-
-	held, err := newSpool()
-	if err != nil {
-		return Decrypted{}, err
-	}
-
-	defer held.close()
-
-	output := options.Output
-	options.Output = held
-
-	result, err := decryptFile(ctx, path, key, options)
-	if err != nil {
-		return Decrypted{}, err
-	}
-
-	if err := held.copyTo(ctx, output); err != nil {
-		return Decrypted{}, err
-	}
-
-	return result, nil
-}
-
-func decryptFile(ctx context.Context, path string, key *PrivateKey, options DecryptOptions) (Decrypted, error) {
 	directory, stem, extension := splitName(path)
 
 	boundName := options.BoundName
@@ -200,7 +173,7 @@ func readManifest(ctx context.Context, from *Reader) (manifest, error) {
 		return list, fmt.Errorf("read manifest: %w: %w", ErrFormat, err)
 	}
 
-	if list.Version != manifestVersion || len(list.Parts) == 0 || len(list.Parts) > maxParts {
+	if list.Version < 1 || list.Version > manifestVersion || len(list.Parts) == 0 || len(list.Parts) > maxParts {
 		return list, fmt.Errorf("read manifest: %w", ErrFormat)
 	}
 
@@ -250,9 +223,19 @@ func decryptParts(ctx context.Context, path string, list manifest, key *PrivateK
 	parts := &partReader{paths: files}
 	defer parts.close()
 
-	reader, err := NewReader(parts, key, ReaderOptions{BoundName: list.BoundName, MaxExpanded: options.MaxExpanded, Signer: options.Signer, Known: options.Known})
+	boundName := manifestBinding + list.BoundName
+	if list.Version == 1 {
+		boundName = list.BoundName
+	}
+
+	reader, err := NewReader(parts, key, ReaderOptions{BoundName: boundName, MaxExpanded: options.MaxExpanded, Signer: options.Signer, Known: options.Known})
 	if err != nil {
 		return Decrypted{}, err
+	}
+
+	// See manifestBinding for what could be wrong with it.
+	if list.Version == 1 && reader.Signed() {
+		return Decrypted{}, fmt.Errorf("%w: a manifest of the first version cannot have a signed file", ErrFormat)
 	}
 
 	return save(ctx, reader, Decrypted{FileName: reader.FileName(), Files: append([]string{path}, files...)}, options)
@@ -392,7 +375,7 @@ func (r *partReader) close() {
 // save writes decrypted content to where it should go.
 func save(ctx context.Context, from checkedReader, result Decrypted, options DecryptOptions) (Decrypted, error) {
 	if options.Output != nil {
-		if err := copyAll(ctx, options.Output, from); err != nil {
+		if err := output(ctx, options.Output, from, from.Signed() && (options.Signer != nil || len(options.Known) > 0)); err != nil {
 			return Decrypted{}, err
 		}
 
@@ -433,6 +416,26 @@ func save(ctx context.Context, from checkedReader, result Decrypted, options Dec
 	return result, wrap("decrypt", group.Commit())
 }
 
+// output copies decrypted content. If it is held, nothing is written until all of it is checked.
+func output(ctx context.Context, to io.Writer, from io.Reader, hold bool) error {
+	if !hold {
+		return copyAll(ctx, to, from)
+	}
+
+	held, err := newSpool()
+	if err != nil {
+		return err
+	}
+
+	defer held.close()
+
+	if err := copyAll(ctx, held, from); err != nil {
+		return err
+	}
+
+	return held.copyTo(ctx, to)
+}
+
 // outputName returns the name for decrypted content, once it is sure that this is safe to use.
 func outputName(result Decrypted, options *DecryptOptions) (string, error) {
 	if options.Directory == "" {
@@ -469,6 +472,7 @@ func outputName(result Decrypted, options *DecryptOptions) (string, error) {
 type checkedReader interface {
 	io.Reader
 	SHA256() string
+	Signed() bool
 	Signer() string
 	Verified() bool
 }

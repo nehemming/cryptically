@@ -231,6 +231,10 @@ func openKey[Key any](
 		defer clear(passphrase)
 
 		key, err = parse(data, passphrase)
+
+		if err == nil && bytes.Contains(data, []byte("\nProc-Type:")) {
+			a.warn("warning: gokeygen made " + oneLine(path) + ", and its passphrase is quick to guess (use: cryptically key passphrase)")
+		}
 	}
 
 	if err != nil {

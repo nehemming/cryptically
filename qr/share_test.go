@@ -131,6 +131,30 @@ func TestCraftedShares(t *testing.T) {
 	}
 }
 
+// TestWrongSheet has a sheet that somebody made to fit the others, with a share that is not right.
+func TestWrongSheet(t *testing.T) {
+	key := []byte("a private key")
+	sheets := shares(t, key, 5, 3)
+	encoding := base32.StdEncoding.WithPadding(base32.NoPadding)
+
+	data, err := encoding.DecodeString(strings.Split(sheets[1][0], ":")[4])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data[len(data)-1] ^= 1
+	wrong := []string{sheet(data)}
+
+	for name, test := range map[string]struct{ text, want string }{
+		"to spare":    {joined(sheets[0], wrong, sheets[2], sheets[4]), "sheet 2 is wrong, so leave it out"},
+		"just enough": {joined(sheets[0], wrong, sheets[2]), "at least one of them is wrong"},
+	} {
+		if got, err := qr.JoinShares(test.text); got != nil || !errors.Is(err, qr.ErrSheets) || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s: got %q, %v", name, got, err)
+		}
+	}
+}
+
 func FuzzJoinShares(f *testing.F) {
 	f.Add([]byte("ssssssssssssssss\x02\x02\x01data"), []byte("ssssssssssssssss\x02\x02\x02data"))
 

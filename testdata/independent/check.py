@@ -196,14 +196,16 @@ def decrypt_file(path, key, signer=None, own=None):
     what, name, content = decrypt(data, key, stem.encode(), signer, own)
     if what == 1:
         listed = json.loads(content)
-        need(listed["version"] == 1, "unknown manifest")
+        need(listed["version"] in (1, 2), "unknown manifest")
+        need(listed["version"] == 2 or not signer, "a manifest of version 1 cannot have a signed file")
         data = b""
         for part in listed["parts"]:
             with open(os.path.join(folder, part["name"]), "rb") as file:
                 raw = file.read()
             need(len(raw) == part["size"] and hashlib.sha256(raw).hexdigest() == part["sha256"], "a part was changed")
             data += read(os.path.join(folder, part["name"]))[32:]
-        what, name, content = decrypt(data, key, listed["boundName"].encode(), signer, own)
+        bound = (b"manifest\0" if listed["version"] == 2 else b"") + listed["boundName"].encode()
+        what, name, content = decrypt(data, key, bound, signer, own)
         need(what != 1, "a manifest of a manifest")
     return name, content
 

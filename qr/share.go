@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/nehemming/cryptically/internal/shamir"
 )
@@ -124,6 +125,30 @@ func combine(shares []shamir.Share, needed int, partial error) ([]byte, error) {
 	}
 
 	// All of them are used, so that each one is checked.
+	key, err := solve(shares)
+	if !errors.Is(err, errWrong) {
+		return key, err
+	}
+
+	// With a sheet to spare, it is possible to say which one is wrong, if there is only one.
+	for i := range shares {
+		others := slices.Delete(slices.Clone(shares), i, i+1)
+		if len(others) < needed {
+			break
+		}
+
+		if _, failed := solve(others); failed == nil {
+			return nil, fmt.Errorf("%w: sheet %d is wrong, so leave it out", ErrSheets, shares[i].Number)
+		}
+	}
+
+	return nil, err
+}
+
+var errWrong = fmt.Errorf("%w: at least one of them is wrong", ErrSheets)
+
+// solve returns the key from shares, if its checksum is right.
+func solve(shares []shamir.Share) ([]byte, error) {
 	secret, err := shamir.Join(shares)
 	if err != nil {
 		return nil, ErrSheets
@@ -135,12 +160,9 @@ func combine(shares []shamir.Share, needed int, partial error) ([]byte, error) {
 		return nil, ErrDamaged
 	}
 
-	key := bytes.Clone(secret[sha256.Size:])
-	if sum := sha256.Sum256(key); !bytes.Equal(sum[:], secret[:sha256.Size]) {
-		clear(key)
-
-		return nil, fmt.Errorf("%w: at least one of them is wrong", ErrSheets)
+	if sum := sha256.Sum256(secret[sha256.Size:]); !bytes.Equal(sum[:], secret[:sha256.Size]) {
+		return nil, errWrong
 	}
 
-	return key, nil
+	return bytes.Clone(secret[sha256.Size:]), nil
 }

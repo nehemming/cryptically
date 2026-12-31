@@ -3,6 +3,7 @@ package cli_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -33,7 +34,10 @@ func TestKeySheets(t *testing.T) {
 				args = append(args, filepath.Join(directory, "*"+sheet))
 			}
 
-			p.run(0, args...)
+			joined := p.run(0, args...)
+			if sum := regexp.MustCompile(`[0-9a-f]{64}`).FindString(output); sum == "" || !strings.Contains(joined, sum) {
+				t.Errorf("%s: the checksums differ:\n%s%s", key, output, joined)
+			}
 
 			if p.read(back) != p.read(key) {
 				t.Errorf("%s from %v: it is not the same", key, sheets)

@@ -427,6 +427,10 @@ func TestOldKeyIsUpdated(t *testing.T) {
 
 	p := start(t)
 	p.write("old.key", p.read(filepath.Join(old, "safe_private.key")))
+	p.answers = []string{"safe"}
+	p.run(0, "key", "public", "old.key")
+	p.wantError("quick to guess")
+
 	p.answers = []string{"safe", passphrase, passphrase}
 	p.run(0, "key", "passphrase", "old.key")
 
@@ -438,6 +442,12 @@ func TestOldKeyIsUpdated(t *testing.T) {
 	}
 
 	p.wantError("gocrypt made")
+	p.wantError("name was not protected")
+
+	if strings.Contains(p.err.String(), "quick to guess") {
+		t.Error("it still warns about the old passphrase")
+	}
+
 	p.run(0, "decrypt", filepath.Join(old, "sample.plain"))
 	p.wantError("was not encrypted")
 	p.run(2, "decrypt", files[0])

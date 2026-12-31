@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -82,6 +84,8 @@ func (a *App) keySplit(ctx context.Context, args []string) error {
 
 	a.print(oneLine(paths[0]) + "\n  made      " + strings.Join(made, "\n  made      ") + "\n")
 
+	a.print("sha256 of the key file: " + checksum(key) + "\nWrite this down, away from the sheets, to compare it after the key is rebuilt.\n")
+
 	if needed == shares {
 		a.print(fmt.Sprintf("All %d sheets are needed to rebuild the private key. If one is lost, the others are useless.\n", shares))
 	} else {
@@ -95,6 +99,12 @@ func (a *App) keySplit(ctx context.Context, args []string) error {
 	}
 
 	return nil
+}
+
+func checksum(data []byte) string {
+	sum := sha256.Sum256(data)
+
+	return hex.EncodeToString(sum[:])
 }
 
 // divide returns the codes for each sheet, once it is sure that they give the key back.
@@ -189,7 +199,8 @@ func (a *App) keyJoin(ctx context.Context, args []string) error {
 		protection = "protected by a passphrase"
 	}
 
-	a.print(fmt.Sprintf("private key  %s (%s)\nTo make its public key: cryptically key public %s\n", oneLine(*output), protection, oneLine(filepath.Clean(*output))))
+	a.print(fmt.Sprintf("private key  %s (%s)\nsha256       %s (compare this with what key split printed)\nTo make its public key: cryptically key public %s\n",
+		oneLine(*output), protection, checksum(key), oneLine(filepath.Clean(*output))))
 
 	return nil
 }

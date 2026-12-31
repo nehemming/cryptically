@@ -22,7 +22,12 @@ const (
 
 	maxParts = 10000
 
-	manifestVersion = 1
+	manifestVersion = 2
+
+	// manifestBinding is before the name in a manifest, for what the parts are bound to. No file name can
+	// have a zero byte. Without this, somebody could list an ordinary signed file as a part, in a manifest
+	// of their own with another name.
+	manifestBinding = "manifest\x00"
 
 	// Text has lines of this many characters, which are this many bytes.
 	lineLength = 64
@@ -140,7 +145,12 @@ func Encrypt(ctx context.Context, from io.Reader, fileName string, key *PublicKe
 		boundName = out.stem
 	}
 
-	writer, err := NewWriter(out, key, WriterOptions{BoundName: boundName, FileName: fileName, Compress: options.Compress, Signer: options.Signer})
+	bound := boundName
+	if options.Random && options.PartSize != 0 {
+		bound = manifestBinding + boundName
+	}
+
+	writer, err := NewWriter(out, key, WriterOptions{BoundName: bound, FileName: fileName, Compress: options.Compress, Signer: options.Signer})
 	if err != nil {
 		return Encrypted{}, err
 	}

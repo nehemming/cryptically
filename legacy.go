@@ -79,7 +79,10 @@ type oldReader struct {
 // SHA256 returns the checksum of the content.
 func (r *oldReader) SHA256() string { return hex.EncodeToString(r.sum[:]) }
 
-// Signer returns nothing, because gocrypt had no signatures.
+// Signed returns false, because gocrypt had no signatures.
+func (r *oldReader) Signed() bool { return false }
+
+// Signer returns nothing for the same reason.
 func (r *oldReader) Signer() string { return "" }
 
 // Verified returns false for the same reason.

@@ -342,7 +342,7 @@ func (a *App) showDecrypted(file, keyName string, names map[string]string, resul
 	if result.Unencrypted {
 		a.warn("warning: " + file + " was not encrypted, so anyone could have read or changed it")
 	} else if result.Old {
-		a.warn("note: gocrypt made " + file + ". Encrypt it again to use the new format.")
+		a.warn("note: gocrypt made " + file + ". Its original name was not protected, so somebody could have changed that. Encrypt it again to use the new format.")
 	}
 }
 
