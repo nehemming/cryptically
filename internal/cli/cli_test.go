@@ -109,7 +109,7 @@ func made(output string) (paths []string) {
 func TestWholeCycle(t *testing.T) {
 	p := start(t)
 	p.answers = []string{passphrase, passphrase}
-	p.run(0, "keygen", "me")
+	p.run(0, "keygen", "--passphrase", "me")
 	p.write("notes.txt", "secret notes")
 
 	output := p.run(0, "encrypt", "-rzk", "me_public.pem", "notes.txt")
@@ -130,10 +130,61 @@ func TestWholeCycle(t *testing.T) {
 	}
 }
 
+// TestPassphraseIsOptional checks that nobody is asked for one, and that the output says which it is.
+func TestPassphraseIsOptional(t *testing.T) {
+	p := start(t)
+	t.Setenv("CRYPTICALLY_PASSPHRASE", passphrase) // this is for a key that has one
+
+	for _, args := range [][]string{{"keygen", "open"}, {"keygen", "--signing", "open"}} {
+		if got := p.run(0, args...); !strings.Contains(got, "(no passphrase;") {
+			t.Errorf("%q: got %s", args, got)
+		}
+	}
+
+	if got := p.run(0, "keygen", "--passphrase", "safe"); !strings.Contains(got, "(protected by a passphrase;") {
+		t.Errorf("got %s", got)
+	}
+
+	t.Setenv("CRYPTICALLY_PASSPHRASE", "")
+	p.run(0, "key", "public", "open_private.pem")
+	p.run(0, "key", "public", "open_signing_private.pem")
+	p.run(1, "key", "public", "safe_private.pem")
+}
+
+// TestPipedPassphrase uses a key from start to end with nobody to ask.
+func TestPipedPassphrase(t *testing.T) {
+	p := start(t)
+	p.write("notes", "content")
+
+	pipe := func() { p.app.Stdin = strings.NewReader(passphrase + "\n") }
+
+	pipe()
+
+	if got := p.run(0, "keygen", "--passphrase-file", "-", "me"); !strings.Contains(got, "(protected by a passphrase;") {
+		t.Errorf("got %s", got)
+	}
+
+	pipe()
+	p.run(0, "keygen", "--signing", "-p", "-", "me")
+	pipe()
+
+	file := made(p.run(0, "encrypt", "-k", "me_public.pem", "--sign", "me_signing_private.pem", "-p", "-", "notes"))[0]
+
+	pipe()
+
+	if got := p.run(0, "decrypt", "-c", "-k", "me_private.pem", "-p", "-", file); got != "content" {
+		t.Errorf("got %q", got)
+	}
+
+	// An empty pipe must not make a key without a passphrase.
+	p.app.Stdin = strings.NewReader("")
+	p.run(1, "keygen", "-p", "-", "you")
+	p.wantError("too short")
+}
+
 func TestSplitInAnyOrder(t *testing.T) {
 	p := start(t)
-	p.run(0, "keygen", "--no-passphrase", "me")
-	p.wantError("warning")
+	p.run(0, "keygen", "me")
 	p.write("a", strings.Repeat("a", 5000))
 	p.write("b", strings.Repeat("b", 5000))
 
@@ -180,7 +231,7 @@ func TestStandardStreams(t *testing.T) {
 
 func TestKeyCommands(t *testing.T) {
 	p := start(t)
-	p.run(0, "keygen", "--no-passphrase", "me")
+	p.run(0, "keygen", "me")
 
 	if got := p.run(0, "key", "public", "me_private.pem"); got != p.read("me_public.pem") {
 		t.Errorf("got %s", got)
@@ -194,7 +245,7 @@ func TestKeyCommands(t *testing.T) {
 	}
 
 	before := p.read("me_private.pem")
-	p.run(1, "keygen", "--no-passphrase", "me") // it never replaces a key
+	p.run(1, "keygen", "me") // it never replaces a key
 	p.wantError("already exists")
 
 	if p.read("me_private.pem") != before {
@@ -232,7 +283,7 @@ func TestKeyCommands(t *testing.T) {
 func TestSigning(t *testing.T) {
 	p := start(t)
 	p.write("pass", passphrase)
-	p.run(0, "keygen", "--no-passphrase", "me")
+	p.run(0, "keygen", "me")
 	p.run(0, "keygen", "--signing", "-p", "pass", "anna", "bob")
 	p.write("wallet", "an address")
 
@@ -295,7 +346,7 @@ func TestNamesStayOnOneLine(t *testing.T) {
 	}
 
 	p := start(t)
-	p.run(0, "keygen", "--no-passphrase", "me")
+	p.run(0, "keygen", "me")
 	p.write("a", "content")
 
 	file := made(p.run(0, "encrypt", "-k", "me_public.pem", "a"))[0]
@@ -319,8 +370,8 @@ func TestNamesStayOnOneLine(t *testing.T) {
 
 func TestShowFromStandardInput(t *testing.T) {
 	p := start(t)
-	p.run(0, "keygen", "--no-passphrase", "me")
-	p.run(0, "keygen", "--no-passphrase", "--signing", "me")
+	p.run(0, "keygen", "me")
+	p.run(0, "keygen", "--signing", "me")
 
 	for _, name := range []string{"me_public.pem", "me_private.pem", "me_signing_public.pem", "me_signing_private.pem"} {
 		p.app.Stdin = strings.NewReader(p.read(name))
@@ -361,7 +412,7 @@ func TestReadableKeyWarning(t *testing.T) {
 	}
 
 	p := start(t)
-	p.run(0, "keygen", "--no-passphrase", "me")
+	p.run(0, "keygen", "me")
 
 	if err := os.Chmod("me_private.pem", 0o644); err != nil {
 		t.Fatal(err)
@@ -380,14 +431,14 @@ func TestSettings(t *testing.T) {
 		t.Errorf("got %s", got)
 	}
 
-	p.run(0, "keygen", "--no-passphrase", "r")
+	p.run(0, "keygen", "r")
 
 	if got := p.run(0, "key", "show", "r_public.pem"); !strings.Contains(got, "public key, rsa") {
 		t.Errorf("got %s", got)
 	}
 
 	t.Setenv("CRYPTICALLY_KEY_TYPE", "pq")
-	p.run(0, "keygen", "--no-passphrase", "q")
+	p.run(0, "keygen", "q")
 	p.write("a", "x")
 
 	if got := made(p.run(0, "encrypt", "-k", "q_public.pem", "a")); got[0] != "a.dat" {
@@ -432,7 +483,7 @@ func TestQR(t *testing.T) {
 
 func TestNameWithExtension(t *testing.T) {
 	p := start(t)
-	p.run(0, "keygen", "--no-passphrase", "me")
+	p.run(0, "keygen", "me")
 
 	for _, args := range [][]string{{"n.encoded"}, {"n.txt", "-e", "dat"}} {
 		p.write(args[0], "content")
@@ -452,7 +503,7 @@ func TestNameWithExtension(t *testing.T) {
 
 func TestDecryptProtectsKey(t *testing.T) {
 	p := start(t)
-	p.run(0, "keygen", "--no-passphrase", "me")
+	p.run(0, "keygen", "me")
 
 	key := p.read("me_private.pem")
 	if err := os.Mkdir("evil", 0o700); err != nil {
@@ -477,7 +528,7 @@ func TestDecryptProtectsKey(t *testing.T) {
 
 func TestPassphraseKeepsEverything(t *testing.T) {
 	p := start(t)
-	p.run(0, "keygen", "--no-passphrase", "me")
+	p.run(0, "keygen", "me")
 	p.write("two.pem", p.read("me_private.pem")+p.read("me_public.pem"))
 	p.run(1, "key", "passphrase", "two.pem")
 	p.wantError("would be lost")
@@ -515,7 +566,7 @@ func TestPassphraseKeepsEverything(t *testing.T) {
 
 func TestUsageErrors(t *testing.T) {
 	p := start(t)
-	p.run(0, "keygen", "--no-passphrase", "me")
+	p.run(0, "keygen", "me")
 
 	for _, args := range [][]string{
 		{},
@@ -526,8 +577,8 @@ func TestUsageErrors(t *testing.T) {
 		{"key", "unknown"},
 		{"keygen"},
 		{"keygen", "-t", "des", "x"},
-		{"keygen", "-no-passphrase", "x"},
-		{"keygen", "--no-passphrase", "-p", "file", "x"},
+		{"keygen", "-passphrase", "x"},
+		{"keygen", "--no-passphrase", "x"},
 		{"encrypt", "a"},
 		{"encrypt", "-k"},
 		{"encrypt", "-k", "me_public.pem", "-s", "0", "a"},
@@ -573,11 +624,11 @@ func TestHelp(t *testing.T) {
 
 func TestFailures(t *testing.T) {
 	p := start(t)
-	p.run(1, "keygen", "me")
+	p.run(1, "keygen", "--passphrase", "me")
 	p.wantError("nobody is here")
-	p.run(1, "keygen", "--no-passphrase", filepath.Join("none", "me"))
+	p.run(1, "keygen", filepath.Join("none", "me"))
 	p.run(1, "keygen", "-p", "none", "me")
-	p.run(0, "keygen", "--no-passphrase", "me")
+	p.run(0, "keygen", "me")
 	p.run(1, "encrypt", "-k", "me_public.pem", "none")
 	p.run(1, "encrypt", "-k", "me_private.pem", "me_public.pem")
 	p.wantError("a public key is needed")
@@ -600,7 +651,7 @@ func TestNoTerminalCodes(t *testing.T) {
 // TestCtrlC cancels a command that waits for its input.
 func TestCtrlC(t *testing.T) {
 	p := start(t)
-	p.run(0, "keygen", "--no-passphrase", "me")
+	p.run(0, "keygen", "me")
 
 	never, writer := io.Pipe()
 	defer func() { _ = writer.Close() }()

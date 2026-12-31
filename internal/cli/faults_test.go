@@ -21,7 +21,7 @@ import (
 // TestQRCycle takes an encrypted file through QR codes and back.
 func TestQRCycle(t *testing.T) {
 	p := start(t)
-	p.run(0, "keygen", "--no-passphrase", "me")
+	p.run(0, "keygen", "me")
 	p.write("wallet", "an address")
 
 	file := made(p.run(0, "encrypt", "-r", "-k", "me_public.pem", "wallet"))[0]
@@ -76,7 +76,7 @@ func TestNoSecondChance(t *testing.T) {
 // TestCanceled runs commands when Ctrl-C was pressed already.
 func TestCanceled(t *testing.T) {
 	p := start(t)
-	p.run(0, "keygen", "--no-passphrase", "me")
+	p.run(0, "keygen", "me")
 	p.write("a", "content")
 	p.write("new", passphrase)
 
@@ -89,7 +89,7 @@ func TestCanceled(t *testing.T) {
 	for _, args := range [][]string{
 		{"encrypt", "-k", "me_public.pem", "a"},
 		{"qr", "make", "a"},
-		{"keygen", "--no-passphrase", "you"},
+		{"keygen", "you"},
 		{"key", "passphrase", "--new-passphrase-file", "new", "me_private.pem"},
 	} {
 		if got := p.app.Run(ctx, args); got != 130 {
@@ -104,7 +104,7 @@ func TestCanceled(t *testing.T) {
 
 func TestArguments(t *testing.T) {
 	p := start(t)
-	p.run(0, "keygen", "--no-passphrase", "me")
+	p.run(0, "keygen", "me")
 	p.write("-r", "a file with the name of an option")
 
 	if got := made(p.run(0, "encrypt", "-k", "me_public.pem", "--", "-r")); len(got) != 1 || got[0] != "-r.encoded" {
@@ -130,7 +130,7 @@ func TestArguments(t *testing.T) {
 func TestPassphraseSources(t *testing.T) {
 	p := start(t)
 	p.answers = []string{passphrase} // and then nobody is there
-	p.run(1, "keygen", "me")
+	p.run(1, "keygen", "--passphrase", "me")
 	p.run(1, "keygen", "-p", ".", "me") // a directory
 	p.write("short", "short")
 	p.run(1, "keygen", "-p", "short", "me")
@@ -141,7 +141,7 @@ func TestPassphraseSources(t *testing.T) {
 	}
 
 	t.Setenv("CRYPTICALLY_PASSPHRASE", passphrase)
-	p.run(0, "keygen", "me")
+	p.run(0, "keygen", "--passphrase", "me")
 	p.run(0, "key", "public", "me_private.pem")
 	t.Setenv("CRYPTICALLY_PASSPHRASE", "")
 	p.run(1, "key", "public", "me_private.pem") // nobody is there
@@ -160,7 +160,7 @@ func TestPassphraseSources(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	p.run(1, "keygen", "me")
+	p.run(1, "keygen", "--passphrase", "me")
 	p.wantError("me_public.pem")
 
 	if _, err := os.Stat("me_private.pem"); !errors.Is(err, os.ErrNotExist) {
@@ -179,7 +179,7 @@ func TestNoHome(t *testing.T) {
 
 	p.run(1, "config")
 	p.wantError("find configuration")
-	p.run(1, "keygen", "--no-passphrase", "me")
+	p.run(1, "keygen", "me")
 	p.run(1, "verify", "sums")
 
 	p.app.Official = true
@@ -201,7 +201,7 @@ func TestTamperedCopy(t *testing.T) {
 	defer server.Close()
 
 	p.app.Official, p.app.Releases = true, server.URL
-	p.run(1, "keygen", "--no-passphrase", "me")
+	p.run(1, "keygen", "me")
 	p.wantError("NOT THE PUBLISHED ONE")
 
 	if files, _ := os.ReadDir("."); len(files) > 0 {

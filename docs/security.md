@@ -9,8 +9,8 @@ This says what cryptically protects, how, and what it cannot do. No outside expe
 | gets an encrypted file | see its size and its name, which has the original name in it without `--random`, and find out that cryptically made it if they look for that | read it, or see who it is for |
 | has a quantum computer later | break the X25519 half of a post-quantum key, and all of an RSA key | break the ML-KEM half |
 | changes a file | make it useless | change what it says without being noticed |
-| gets your private key file | try to guess its passphrase, slowly | use it without that |
-| gets your private key and its passphrase | read files whose names they have | read a file whose random name they do not have |
+| gets a private key file that has a passphrase | try to guess the passphrase, slowly | use the key without it |
+| gets a private key that has no passphrase, or gets the key and its passphrase | read files whose names they have | read a file whose random name they do not have |
 | has your public key | **encrypt a file for you, and say it is from someone else**, unless you use `--signer` | read what others sent you |
 
 ## What it cannot do

@@ -15,7 +15,7 @@ One program, `cryptically`, replaces `gocrypt` and `gokeygen`, and the package `
 - Compression, and text files.
 - QR code images of encrypted files. Scanning them needs a separate QR code reader. `qr join` rebuilds the file from the scanned text.
 - SHA-256 checksums of the content, inside the file and on the screen.
-- Private keys that Argon2id and AES-256-GCM protect, and a command to change the passphrase.
+- An optional passphrase for private keys, which Argon2id and AES-256-GCM then protect, and a command to change it.
 - `--as`, to choose the name of a decrypted file.
 - `--name`, to decrypt a file that was renamed.
 - `version` and `verify`. A copy from a public release checks itself.

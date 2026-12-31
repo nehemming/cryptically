@@ -27,7 +27,7 @@ A new passphrase needs at least 12 characters.
 
 `cryptically keygen NAME...`
 
-Makes `NAME_private.pem` and `NAME_public.pem` for each name, all with the same passphrase, and prints their fingerprints.
+Makes `NAME_private.pem` and `NAME_public.pem` for each name, and prints their fingerprints. The private keys have no passphrase unless you ask for one with `--passphrase` or `--passphrase-file`. All of the names then have the same one.
 
 With `--signing`, it makes `NAME_signing_private.pem` and `NAME_signing_public.pem`. These only prove who sent a file, and are not needed to encrypt or decrypt.
 
@@ -35,8 +35,8 @@ With `--signing`, it makes `NAME_signing_private.pem` and `NAME_signing_public.p
 | --- | --- |
 | `-t`, `--type TYPE` | `pq` for post-quantum, or `rsa` for RSA with 4096 bits. The default is in the [configuration](configuration.md), or `pq` |
 | `--signing` | Make keys for signatures. They have one type, so this is not used with `--type` |
-| `-p`, `--passphrase-file FILE` | Read the passphrase from a file |
-| `--no-passphrase` | Do not protect the private key |
+| `--passphrase` | Protect the private key with a passphrase. It comes from `CRYPTICALLY_PASSPHRASE` if that is set. Otherwise, the command asks for it |
+| `-p`, `--passphrase-file FILE` | Protect the private key with the passphrase in this file |
 
 ## cryptically encrypt
 
@@ -114,7 +114,7 @@ Changes the passphrase of a private key, in place. It asks for the new one, or r
 | --- | --- |
 | `-p`, `--passphrase-file FILE` | Read the present passphrase from a file |
 | `--new-passphrase-file FILE` | Read the new passphrase from a file |
-| `--no-passphrase` | Remove the protection |
+| `--no-passphrase` | Remove the passphrase |
 
 ## cryptically qr make
 

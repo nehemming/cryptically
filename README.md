@@ -13,7 +13,7 @@ To receive encrypted files from someone, send them your public key. For files of
 
 - Post-quantum keys by default, with RSA as an option
 - AES-256-GCM encryption, which also detects any change to an encrypted file
-- Private keys protected by a passphrase
+- Optional passphrase for private keys
 - Optional signatures, which show who encrypted a file
 - Random file names, compression, and splitting into parts
 - QR code images of encrypted files
@@ -34,14 +34,33 @@ go install github.com/nehemming/cryptically/cmd/cryptically@latest
 cryptically keygen me
 ```
 
-Choose a passphrase of at least 12 characters when asked. Two files then appear in the current directory:
+Two files appear in the current directory:
 
 | File | Contents |
 | --- | --- |
 | `me_public.pem` | The public key, to give to anyone who will encrypt files for you |
-| `me_private.pem` | The private key, encrypted with your passphrase |
+| `me_private.pem` | The private key, to keep secret |
 
-Back up the private key and remember the passphrase. Without both, your encrypted files cannot be recovered.
+Back up the private key. Without it, your encrypted files cannot be recovered.
+
+#### Add a passphrase
+
+A passphrase is optional, and must have at least 12 characters. Type it when asked:
+
+```bash
+cryptically keygen --passphrase me
+```
+
+For scripts, read it from a file, or pipe it in by using `-` as the file name:
+
+```bash
+cryptically keygen --passphrase-file secret.txt me
+echo "$SECRET" | cryptically keygen --passphrase-file - me
+```
+
+If the environment variable `CRYPTICALLY_PASSPHRASE` is set, `--passphrase` uses its value instead of asking.
+
+Decrypting then needs the same passphrase. Supply it with `--passphrase-file` or `CRYPTICALLY_PASSPHRASE`, or type it when asked. Losing it has the same effect as losing the key.
 
 ### 2. Encrypt a file
 
@@ -49,7 +68,7 @@ Back up the private key and remember the passphrase. Without both, your encrypte
 cryptically encrypt --key me_public.pem notes.txt
 ```
 
-The encrypted copy is called `notes.txt.encoded`, and the original stays as it was. Only the public key is needed for this step, so other people can encrypt files for you without knowing your passphrase.
+The encrypted copy is called `notes.txt.encoded`, and the original stays as it was. Only the public key is needed for this step, so other people can encrypt files for you without having your private key.
 
 ### 3. Decrypt the file
 
@@ -57,7 +76,7 @@ The encrypted copy is called `notes.txt.encoded`, and the original stays as it w
 cryptically decrypt --key me_private.pem notes.txt.encoded
 ```
 
-Once you enter the passphrase, `notes.txt` is restored to the current directory. An existing file with the same name is never overwritten unless you add `--force`. To save the result somewhere else, use `--output DIRECTORY`.
+The decrypted `notes.txt` is saved in the current directory. An existing file with the same name is never overwritten unless you add `--force`. To save the result somewhere else, use `--output DIRECTORY`.
 
 ## File names
 

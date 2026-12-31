@@ -58,8 +58,8 @@ var errMore = errors.New("something follows the key in this file, and would be l
 func (a *App) keygen(ctx context.Context, args []string) error {
 	flags := newFlags("keygen")
 	kind := flags.string("type", "t", "the `type` of key: pq (post-quantum, the default) or rsa")
-	file := flags.string("passphrase-file", "p", "read the passphrase from a `file`, or - for standard input")
-	open := flags.bool("no-passphrase", "", "do not protect the private key")
+	protect := flags.bool("passphrase", "", "protect the private key with a passphrase, and ask for it")
+	file := flags.string("passphrase-file", "p", "protect the private key with the passphrase in a `file`, or - for standard input")
 	signing := flags.bool("signing", "", "make keys for signatures: NAME_signing_private.pem and NAME_signing_public.pem")
 
 	names, err := a.parse(flags, args, 1, -1)
@@ -86,9 +86,12 @@ func (a *App) keygen(ctx context.Context, args []string) error {
 		generate, infix = func() (keyPair, error) { return newPair(cryptically.GenerateSigningKey()) }, signingInfix
 	}
 
-	passphrase, err := a.protection(ctx, *open, *file, true)
-	if err != nil {
-		return err
+	// A passphrase is optional, so this uses one only if an option asks for that.
+	var passphrase []byte
+	if *protect || *file != "" {
+		if passphrase, err = a.newPassphrase(ctx, *file, true); err != nil {
+			return err
+		}
 	}
 
 	defer clear(passphrase)
@@ -102,17 +105,15 @@ func (a *App) keygen(ctx context.Context, args []string) error {
 	return nil
 }
 
-// protection returns the new passphrase for a key, or nil if the user wants none.
-func (a *App) protection(ctx context.Context, open bool, file string, useEnvironment bool) ([]byte, error) {
-	if !open {
-		return a.newPassphrase(ctx, file, useEnvironment)
+// changedPassphrase returns the new passphrase for a key, or nil to remove it.
+func (a *App) changedPassphrase(ctx context.Context, remove bool, file string) ([]byte, error) {
+	if !remove {
+		return a.newPassphrase(ctx, file, false)
 	}
 
 	if file != "" {
 		return nil, fmt.Errorf("%w: %w", ErrUsage, errBoth)
 	}
-
-	a.warn("warning: anyone who can read this private key can use it")
 
 	return nil, nil
 }
@@ -166,8 +167,13 @@ func (a *App) makePair(ctx context.Context, name string, generate func() (keyPai
 		return fmt.Errorf("make key: %w", err)
 	}
 
-	a.print(fmt.Sprintf("private key  %s (keep this secret, and keep a copy)\npublic key   %s (give this to others)\n%s  %s\n",
-		oneLine(name+privateSuffix), oneLine(name+publicSuffix), "fingerprint", key.shared.Fingerprint()))
+	protection := "no passphrase"
+	if passphrase != nil {
+		protection = "protected by a passphrase"
+	}
+
+	a.print(fmt.Sprintf("private key  %s (%s; keep this secret, and keep a copy)\npublic key   %s (give this to others)\n%s  %s\n",
+		oneLine(name+privateSuffix), protection, oneLine(name+publicSuffix), "fingerprint", key.shared.Fingerprint()))
 
 	return nil
 }
@@ -316,7 +322,7 @@ func (a *App) keyPassphrase(ctx context.Context, args []string) error {
 		return err
 	}
 
-	passphrase, err := a.protection(ctx, *open, *newFile, false)
+	passphrase, err := a.changedPassphrase(ctx, *open, *newFile)
 	if err != nil {
 		return err
 	}
