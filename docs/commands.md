@@ -29,9 +29,12 @@ A new passphrase needs at least 12 characters.
 
 Makes `NAME_private.pem` and `NAME_public.pem` for each name, all with the same passphrase, and prints their fingerprints.
 
+With `--signing`, it makes `NAME_signing_private.pem` and `NAME_signing_public.pem`. These only prove who sent a file, and are not needed to encrypt or decrypt.
+
 | Option | |
 | --- | --- |
 | `-t`, `--type TYPE` | `pq` for post-quantum, or `rsa` for RSA with 4096 bits. The default is in the [configuration](configuration.md), or `pq` |
+| `--signing` | Make keys for signatures. They have one type, so this is not used with `--type` |
 | `-p`, `--passphrase-file FILE` | Read the passphrase from a file |
 | `--no-passphrase` | Do not protect the private key |
 
@@ -44,6 +47,8 @@ Encrypts each file, and leaves the original as it is. `-` is standard input. It 
 | Option | |
 | --- | --- |
 | `-k`, `--key FILE` | The public key of whoever will read this. Required |
+| `--sign FILE` | Sign with this private key, which `keygen --signing` made. Without it, nothing in the file says who made it. [Signatures](security.md#signatures) says what a signature gives away |
+| `-p`, `--passphrase-file FILE` | Read the passphrase of the signing key from a file |
 | `-o`, `--output DIRECTORY` | Where to put the encrypted files |
 | `-r`, `--random` | Give them random names, which are then needed to decrypt |
 | `--prefix TEXT` | Start random names with this |
@@ -71,6 +76,7 @@ It also reads files that `gocrypt` made.
 | --- | --- |
 | `-k`, `--key FILE` | Your private key |
 | `-p`, `--passphrase-file FILE` | Read its passphrase from a file |
+| `--signer FILE` | The public signing key of who you expect the file from. If they did not sign it for you, this fails and writes nothing. Without this option, a signature is mentioned and not checked |
 | `-o`, `--output DIRECTORY` | Where to put the decrypted files |
 | `-n`, `--name NAME` | The name that the encrypted file had, if it was renamed |
 | `--as NAME` | The name for the decrypted file. It is needed if the original name is not safe to use, or starts with a dot, such as `.env` |
@@ -82,7 +88,7 @@ It also reads files that `gocrypt` made.
 
 `cryptically key show FILE...`
 
-Shows the type and the fingerprint of public or private keys. Compare the fingerprint of a public key with its owner before you use it.
+Shows the type and the fingerprint of public or private keys, of both kinds. Compare the fingerprint of a public key with its owner before you use it.
 
 | Option | |
 | --- | --- |

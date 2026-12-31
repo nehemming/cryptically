@@ -21,10 +21,11 @@
 // Every encrypted file is bound to its name, and cannot be decrypted without that. A random name is
 // therefore a second secret, if it is sent in another way than the file.
 //
-// # What this does not prove
+// # Who sent it
 //
 // Anyone who has a public key can encrypt a file with it. A file that decrypts has not been changed
-// since it was encrypted, but this does not say who encrypted it.
+// since it was encrypted, but this does not say who encrypted it. For that, the sender signs the file
+// with a [SigningKey], and the receiver gives the [VerifyingKey] of the sender that they expect.
 package cryptically
 
 import "errors"
@@ -53,6 +54,10 @@ var (
 	ErrPart = errors.New("this is one part of a split file, so decrypt its manifest instead")
 	// ErrMissingPart reports a split file that does not have all of its parts.
 	ErrMissingPart = errors.New("a part of the split file is missing")
+	// ErrUnsigned reports a file without a signature, when one was expected.
+	ErrUnsigned = errors.New("the file is not signed")
+	// ErrSignature reports a file that the expected sender did not sign for this receiver and name.
+	ErrSignature = errors.New("the file is not from the expected signer")
 	// ErrOlderPart reports a numbered part that is left from another time.
 	ErrOlderPart = errors.New("there is an older part")
 	// ErrInUse reports decrypted content that would replace a file that is needed.

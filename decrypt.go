@@ -34,6 +34,9 @@ type DecryptOptions struct {
 	// FileName replaces the original name, which the sender chose. It is needed if that is not safe to
 	// use, or starts with a dot.
 	FileName string
+	// Signer is who has to have signed the file. If it is nil, a signature is not checked. So that a
+	// key which failed to load is not taken for that, look at Decrypted.Verified too.
+	Signer *VerifyingKey
 	// Overwrite replaces a file that is already there, but never one of the encrypted files.
 	Overwrite bool
 	// Keep are more files that must not be replaced, such as the one with the private key.
@@ -52,6 +55,11 @@ type Decrypted struct {
 	Files []string
 	// SHA256 is the checksum of the content.
 	SHA256 string
+	// Signer is the fingerprint of whoever the file says has signed it, or "" if it is not signed. It
+	// is certain only if Verified is set. Otherwise, anyone could have written it.
+	Signer string
+	// Verified says that the signer in the options signed the file for this key and name.
+	Verified bool
 	// Old says that gocrypt made the file.
 	Old bool
 	// Unencrypted says that gocrypt made the file without a key, so anyone could read or change it.
@@ -60,7 +68,37 @@ type Decrypted struct {
 
 // DecryptFile decrypts a file. For a split file, give it the manifest, or any part if there is none.
 // It also reads files that gocrypt made. The key can be nil only for one of those that is not encrypted.
+//
+// If there is a signer to check, Output gets nothing until the signature is known to be right. Until
+// then, the content is in a temporary file, which is encrypted.
 func DecryptFile(ctx context.Context, path string, key *PrivateKey, options DecryptOptions) (Decrypted, error) {
+	if options.Signer == nil || options.Output == nil {
+		return decryptFile(ctx, path, key, options)
+	}
+
+	held, err := newSpool()
+	if err != nil {
+		return Decrypted{}, err
+	}
+
+	defer held.close()
+
+	output := options.Output
+	options.Output = held
+
+	result, err := decryptFile(ctx, path, key, options)
+	if err != nil {
+		return Decrypted{}, err
+	}
+
+	if err := held.copyTo(ctx, output); err != nil {
+		return Decrypted{}, err
+	}
+
+	return result, nil
+}
+
+func decryptFile(ctx context.Context, path string, key *PrivateKey, options DecryptOptions) (Decrypted, error) {
 	directory, stem, extension := splitName(path)
 
 	boundName := options.BoundName
@@ -104,7 +142,7 @@ func DecryptFile(ctx context.Context, path string, key *PrivateKey, options Decr
 		from = parts
 	}
 
-	reader, err := newReader(from, key, ReaderOptions{BoundName: boundName, MaxExpanded: options.MaxExpanded})
+	reader, err := newReader(from, key, ReaderOptions{BoundName: boundName, MaxExpanded: options.MaxExpanded, Signer: options.Signer})
 	if err != nil {
 		return Decrypted{}, err
 	}
@@ -210,7 +248,7 @@ func decryptParts(ctx context.Context, path string, list manifest, key *PrivateK
 	parts := &partReader{paths: files}
 	defer parts.close()
 
-	reader, err := NewReader(parts, key, ReaderOptions{BoundName: list.BoundName, MaxExpanded: options.MaxExpanded})
+	reader, err := NewReader(parts, key, ReaderOptions{BoundName: list.BoundName, MaxExpanded: options.MaxExpanded, Signer: options.Signer})
 	if err != nil {
 		return Decrypted{}, err
 	}
@@ -356,7 +394,8 @@ func save(ctx context.Context, from checkedReader, result Decrypted, options Dec
 			return Decrypted{}, err
 		}
 
-		result.SHA256 = from.SHA256()
+		result.SHA256, result.Signer = from.SHA256(), from.Signer()
+		result.Verified = options.Signer != nil
 
 		return result, nil
 	}
@@ -386,7 +425,8 @@ func save(ctx context.Context, from checkedReader, result Decrypted, options Dec
 		return Decrypted{}, err
 	}
 
-	result.Path, result.SHA256 = group.Path(name), from.SHA256()
+	result.Path, result.SHA256, result.Signer = group.Path(name), from.SHA256(), from.Signer()
+	result.Verified = options.Signer != nil
 
 	return result, wrap("decrypt", group.Commit())
 }
@@ -427,4 +467,5 @@ func outputName(result Decrypted, options *DecryptOptions) (string, error) {
 type checkedReader interface {
 	io.Reader
 	SHA256() string
+	Signer() string
 }

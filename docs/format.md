@@ -25,7 +25,24 @@ The chunks together have this in them:
 kind 1 | compression 1 | length of the file name 2 | file name | content | SHA-256 of the content 32
 ```
 
-The kind is 0 for a file and 1 for a manifest. The compression is 0 for none and 1 for DEFLATE (RFC 1951). The checksum is of the content before it is compressed.
+The kind is 0 for a file, 1 for a manifest and 2 for a signed file. The compression is 0 for none and 1 for DEFLATE (RFC 1951). The checksum is of the content before it is compressed.
+
+In a signed file, this follows the checksum:
+
+```text
+digest of the signing key 32 | Ed25519 signature 64 | ML-DSA-65 signature 3309
+```
+
+Both signatures are of this message, and both have to be right. ML-DSA (FIPS 204) has the context `cryptically/v1 signature`.
+
+```text
+"cryptically/v1 signature\0" | digest of the signing key 32 | digest of the receiver's public key 32 |
+SHA-256 of the name in the binding 32 | SHA-256 of the file name 32 | SHA-256 of the content 32
+```
+
+A digest of a key is what its fingerprint shows. A manifest is never signed. The file that its parts make can be, and then the name in the binding is the one from the manifest.
+
+A reader that was told whose signature to expect must refuse a file of kind 0. A reader that was not must not say that a signature is right.
 
 A reader must refuse a file name that could lead to another directory. The sender chose it.
 
@@ -63,6 +80,8 @@ All of them are PEM.
 | `PRIVATE KEY` | RSA, as PKCS #8. Files from gokeygen have PKCS #1 here, and can have the old PEM encryption |
 | `CRYPTICALLY PQ PUBLIC KEY` | The public key of HPKE, 1216 bytes |
 | `CRYPTICALLY PQ PRIVATE KEY` | The private key of HPKE, a seed of 32 bytes |
+| `CRYPTICALLY SIGNING PUBLIC KEY` | The public key of Ed25519, 32 bytes, and then that of ML-DSA-65, 1952 bytes |
+| `CRYPTICALLY SIGNING PRIVATE KEY` | The seed of Ed25519, 32 bytes, and then that of ML-DSA-65, 32 bytes |
 | `CRYPTICALLY PROTECTED PRIVATE KEY` | Another PEM block, encrypted with a passphrase |
 
 A protected key is a header, and then the ciphertext of AES-256-GCM, which has the header as its additional data:
@@ -73,7 +92,7 @@ version 1 | passes 4 | memory in KiB 4 | threads 1 | salt 16 | nonce 12 | cipher
 
 The version is 1. Argon2id makes the key of 32 bytes from the passphrase, the salt and those settings. New keys use 3 passes, 256 MiB and 4 threads.
 
-A fingerprint is `SHA256:` and then the base64 of `SHA-256(form | "\0" | key)`. The key is the public key of HPKE, or an RSA key as PKCS #1.
+A fingerprint is `SHA256:` and then the base64 of `SHA-256(form | "\0" | key)`. The key is the public key of HPKE, or an RSA key as PKCS #1. For a signing key, the form is `mldsa65-ed25519`, and the key is what is in its public key file.
 
 ## QR codes
 

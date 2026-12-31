@@ -7,6 +7,7 @@ cryptically makes key pairs, and encrypts files with them. It is one program wit
 - **Post-quantum by default.** Keys combine ML-KEM-768 with X25519, so they are safe unless both are broken. RSA is there for systems that need it.
 - **The name is a second secret.** An encrypted file cannot be decrypted without the name it was made with. Use a random name, rename the file, and send the name another way.
 - **Every change is noticed.** AES-256-GCM protects every part of a file, and a SHA-256 checksum of the original is inside.
+- **You choose whether it says who it is from.** A file says nothing about its sender, unless you sign it. Then only the receiver can see that, and check it.
 - **It can be split.** Send the parts separately. With random names, nothing can be decrypted without the encrypted manifest.
 - **It can become QR codes**, for a computer that has no connection.
 
@@ -32,7 +33,24 @@ You decrypt with your private key:
 cryptically decrypt --key me_private.pem 6fa7c612c5eca03bb07fe64965841c3d.encoded
 ```
 
-Both of them print the SHA-256 checksum of `notes.txt`. **Compare it with the sender in another way, such as by phone.** Anyone with your public key can encrypt a file for you, so this is what proves that it is the sender's.
+Both of them print the SHA-256 checksum of `notes.txt`. **Compare it with the sender in another way, such as by phone.** Anyone with your public key can encrypt a file for you, so this, or a signature, is what proves that it is the sender's.
+
+## Prove who sent it
+
+This is optional. The sender makes a signing key once, and gives you `anna_signing_public.pem`:
+
+```bash
+cryptically keygen --signing anna
+cryptically encrypt --key me_public.pem --sign anna_signing_private.pem notes.txt
+```
+
+You say who you expect it from. If Anna did not sign it for you, this fails and writes nothing:
+
+```bash
+cryptically decrypt --key me_private.pem --signer anna_signing_public.pem notes.txt.encoded
+```
+
+A signature is hidden from everyone except the receiver, who can show it to others. [Security](docs/security.md#signatures) has more about that.
 
 ## More that it can do
 

@@ -229,6 +229,107 @@ func TestKeyCommands(t *testing.T) {
 	p.run(1, "key", "show", "none")
 }
 
+func TestSigning(t *testing.T) {
+	p := start(t)
+	p.write("pass", passphrase)
+	p.run(0, "keygen", "--no-passphrase", "me")
+	p.run(0, "keygen", "--signing", "-p", "pass", "anna", "bob")
+	p.write("wallet", "an address")
+
+	fingerprint := regexp.MustCompile(`SHA256:\S+`)
+	shown := p.run(0, "key", "show", "-p", "pass", "anna_signing_private.pem", "anna_signing_public.pem")
+	prints := fingerprint.FindAllString(shown, -1)
+
+	if len(prints) != 2 || prints[0] != prints[1] || strings.Count(shown, "key for signatures") != 2 {
+		t.Fatalf("got %s", shown)
+	}
+
+	if got := p.run(0, "key", "public", "-p", "pass", "anna_signing_private.pem"); got != p.read("anna_signing_public.pem") {
+		t.Errorf("got %s", got)
+	}
+
+	p.answers = []string{passphrase}
+	signed := made(p.run(0, "encrypt", "-r", "-k", "me_public.pem", "--sign", "anna_signing_private.pem", "wallet"))[0]
+	unsigned := made(p.run(0, "encrypt", "-r", "-k", "me_public.pem", "wallet"))[0]
+
+	if got := p.run(0, "decrypt", "-f", "-k", "me_private.pem", "--signer", "anna_signing_public.pem", signed); !strings.Contains(got, "signed by "+prints[0]+" (checked)") {
+		t.Errorf("got %s", got)
+	}
+
+	if got := p.run(0, "decrypt", "-f", "-k", "me_private.pem", signed); strings.Contains(got, "signed") {
+		t.Errorf("got %s", got)
+	}
+
+	p.wantError("this was not checked")
+
+	// A file without a signature says nothing about who made it.
+	if got := p.run(0, "decrypt", "-f", "-k", "me_private.pem", unsigned); strings.Contains(got+p.err.String(), "sign") {
+		t.Errorf("got %s%s", got, p.err.String())
+	}
+
+	p.run(1, "decrypt", "-c", "-k", "me_private.pem", "--signer", "bob_signing_public.pem", signed)
+	p.wantError("not from the expected signer")
+	p.wantError(prints[0])
+
+	if p.run(1, "decrypt", "-c", "-k", "me_private.pem", "--signer", "anna_signing_public.pem", unsigned) != "" {
+		t.Error("it wrote content that nobody signed")
+	}
+
+	p.wantError("not signed")
+
+	p.run(1, "encrypt", "-k", "anna_signing_public.pem", "wallet")
+	p.wantError("cannot encrypt")
+	p.run(1, "encrypt", "-k", "me_public.pem", "--sign", "me_private.pem", "wallet")
+	p.wantError("not a key for signing")
+	p.run(1, "decrypt", "-k", "me_private.pem", "--signer", "me_public.pem", signed)
+	p.wantError("not a public key for signatures")
+
+	p.run(0, "key", "passphrase", "-p", "pass", "--no-passphrase", "anna_signing_private.pem")
+	p.run(0, "encrypt", "-r", "-k", "me_public.pem", "--sign", "anna_signing_private.pem", "wallet")
+}
+
+// TestNamesStayOnOneLine checks that a name cannot look like what the program says.
+func TestNamesStayOnOneLine(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no such names")
+	}
+
+	p := start(t)
+	p.run(0, "keygen", "--no-passphrase", "me")
+	p.write("a", "content")
+
+	file := made(p.run(0, "encrypt", "-k", "me_public.pem", "a"))[0]
+	bad := "x\n  signed by SHA256:Anna (checked).encoded"
+
+	if err := os.Rename(file, bad); err != nil {
+		t.Fatal(err)
+	}
+
+	forged := regexp.MustCompile(`(?m)^\s*signed by`)
+	if got := p.run(0, "decrypt", "-f", "-n", "a", "-k", "me_private.pem", bad) + p.err.String(); forged.MatchString(got) {
+		t.Errorf("got %s", got)
+	}
+
+	p.run(1, "decrypt", "-f", "-k", "me_private.pem", bad)
+
+	if forged.MatchString(p.err.String()) {
+		t.Errorf("got %s", p.err.String())
+	}
+}
+
+func TestShowFromStandardInput(t *testing.T) {
+	p := start(t)
+	p.run(0, "keygen", "--no-passphrase", "me")
+	p.run(0, "keygen", "--no-passphrase", "--signing", "me")
+
+	for _, name := range []string{"me_public.pem", "me_private.pem", "me_signing_public.pem", "me_signing_private.pem"} {
+		p.app.Stdin = strings.NewReader(p.read(name))
+		if got := p.run(0, "key", "show", "-"); !strings.Contains(got, "SHA256:") {
+			t.Errorf("%s: got %s", name, got)
+		}
+	}
+}
+
 func TestOldKeyIsUpdated(t *testing.T) {
 	old, err := filepath.Abs("../../testdata/legacy")
 	if err != nil {
@@ -432,6 +533,13 @@ func TestUsageErrors(t *testing.T) {
 		{"encrypt", "-k", "me_public.pem", "-s", "0", "a"},
 		{"encrypt", "-k", "me_public.pem", "-s", "x", "a"},
 		{"encrypt", "-k", "me_public.pem", "-s", "99999999999G", "a"},
+		{"keygen", "--signing", "-t", "rsa", "x"},
+		{"encrypt", "-k", "me_public.pem", "-p", "pass", "a"},
+		{"encrypt", "-k", "me_public.pem", "--sign", "s", "-p", "-", "-"},
+		{"encrypt", "-k", "me_public.pem", "-", "-"},
+		{"decrypt", "-k", "me_private.pem", "--signer", "", "a"},
+		{"decrypt", "-k", "me_private.pem", "--signer=", "a"},
+		{"encrypt", "-k", "me_public.pem", "--sign", "", "a"},
 		{"decrypt", "-k", "me_private.pem", "--max-size", "x", "a"},
 		{"decrypt", "-k", "me_private.pem", "-c", "a", "b"},
 		{"decrypt", "-k", "me_private.pem", "-n", "x", "a", "b"},

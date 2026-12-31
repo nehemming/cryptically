@@ -47,6 +47,8 @@ type EncryptOptions struct {
 	// PartSize splits the result into files of at most this many bytes, or is 0 for one file. With
 	// Random, a manifest has the order of the parts, and nothing can be decrypted without it.
 	PartSize int64
+	// Signer proves who encrypted the file, if it is not nil.
+	Signer *SigningKey
 	// Overwrite replaces files that are already there.
 	Overwrite bool
 }
@@ -138,7 +140,7 @@ func Encrypt(ctx context.Context, from io.Reader, fileName string, key *PublicKe
 		boundName = out.stem
 	}
 
-	writer, err := NewWriter(out, key, WriterOptions{BoundName: boundName, FileName: fileName, Compress: options.Compress})
+	writer, err := NewWriter(out, key, WriterOptions{BoundName: boundName, FileName: fileName, Compress: options.Compress, Signer: options.Signer})
 	if err != nil {
 		return Encrypted{}, err
 	}

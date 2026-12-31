@@ -173,34 +173,71 @@ func (a *App) publicKey(ctx context.Context, path string) (*cryptically.PublicKe
 	return key, nil
 }
 
-// privateKey reads a private key file, and asks for its passphrase if it has one.
-func (a *App) privateKey(ctx context.Context, path, passphraseFile string) (*cryptically.PrivateKey, error) {
+// verifyingKey reads a public key file for signatures.
+func (a *App) verifyingKey(ctx context.Context, path string) (*cryptically.VerifyingKey, error) {
 	data, err := a.readInput(ctx, path, maxKeyFile)
 	if err != nil {
 		return nil, err
 	}
 
+	key, err := cryptically.ParseVerifyingKey(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+
+	return key, nil
+}
+
+// privateKey reads a private key file, and asks for its passphrase if it has one.
+func (a *App) privateKey(ctx context.Context, path, passphraseFile string) (*cryptically.PrivateKey, error) {
+	return readKey(ctx, a, path, passphraseFile, cryptically.ParsePrivateKey)
+}
+
+func (a *App) signingKey(ctx context.Context, path, passphraseFile string) (*cryptically.SigningKey, error) {
+	return readKey(ctx, a, path, passphraseFile, cryptically.ParseSigningKey)
+}
+
+// readKey reads a secret key of either kind.
+func readKey[Key any](
+	ctx context.Context, a *App, path, passphraseFile string, parse func(data, passphrase []byte) (Key, error),
+) (Key, error) {
+	data, err := a.readInput(ctx, path, maxKeyFile)
+	if err != nil {
+		var none Key
+
+		return none, err
+	}
+
 	defer clear(data)
+
+	return openKey(ctx, a, data, path, passphraseFile, parse)
+}
+
+// openKey is like readKey, for a file that was read already.
+func openKey[Key any](
+	ctx context.Context, a *App, data []byte, path, passphraseFile string, parse func(data, passphrase []byte) (Key, error),
+) (Key, error) {
+	var none Key
 
 	// Windows does not say in the mode who can read a file.
 	if info, failed := os.Stat(path); failed == nil && runtime.GOOS != "windows" && info.Mode().IsRegular() && info.Mode().Perm()&0o077 != 0 {
-		a.warn("warning: other users can read " + path + " (use: chmod 600)")
+		a.warn("warning: other users can read " + oneLine(path) + " (use: chmod 600)")
 	}
 
-	key, err := cryptically.ParsePrivateKey(data, nil)
+	key, err := parse(data, nil)
 	if errors.Is(err, cryptically.ErrPassphraseRequired) {
 		var passphrase []byte
 		if passphrase, err = a.passphrase(ctx, passphraseFile, "Passphrase of "+path+": "); err != nil {
-			return nil, err
+			return none, err
 		}
 
 		defer clear(passphrase)
 
-		key, err = cryptically.ParsePrivateKey(data, passphrase)
+		key, err = parse(data, passphrase)
 	}
 
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return none, fmt.Errorf("%s: %w", path, err)
 	}
 
 	return key, nil

@@ -100,8 +100,15 @@ func TestWrongKeyOrName(t *testing.T) {
 func TestEveryChangeIsNoticed(t *testing.T) {
 	key := keys()[cryptically.PostQuantum]
 
-	for _, compress := range []bool{false, true} {
-		sealed := seal(t, key.Public(), []byte("content"), cryptically.WriterOptions{FileName: "f", Compress: compress})
+	signer, err := cryptically.GenerateSigningKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, options := range []cryptically.WriterOptions{
+		{FileName: "f"}, {FileName: "f", Compress: true}, {FileName: "f", Signer: signer},
+	} {
+		sealed := seal(t, key.Public(), []byte("content"), options)
 
 		for at := range sealed {
 			changed := bytes.Clone(sealed)
@@ -282,7 +289,7 @@ func FuzzReader(f *testing.F) {
 func FuzzKeys(f *testing.F) {
 	for _, key := range keys() {
 		public, _ := key.Public().MarshalText()
-		private, _ := key.MarshalText()
+		private, _ := key.MarshalPEM()
 
 		f.Add(public)
 		f.Add(private)

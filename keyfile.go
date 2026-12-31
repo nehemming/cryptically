@@ -93,14 +93,18 @@ func ParsePublicKey(data []byte) (*PublicKey, error) {
 		return newRSAPublicKey(key)
 	case pemPQPrivate, pemPrivate, pemRSA, pemProtected:
 		return nil, fmt.Errorf("%w: this is a private key, and a public key is needed", ErrKeyFormat)
+	case pemSigningPrivate, pemSigningPublic:
+		return nil, fmt.Errorf("%w: this key is for signatures, and cannot encrypt", ErrKeyFormat)
 	default:
 		return nil, fmt.Errorf("%w: it has a PEM block of another type", ErrKeyFormat)
 	}
 }
 
-// MarshalText returns the content of a private key file that has no protection. Whoever can read
+// MarshalPEM returns the content of a private key file that has no protection. Whoever can read
 // that can use the key. [PrivateKey.Protect] is safer.
-func (k *PrivateKey) MarshalText() ([]byte, error) {
+//
+// It is not called MarshalText, because loggers and package json would then write out the secret.
+func (k *PrivateKey) MarshalPEM() ([]byte, error) {
 	if k.public.kind == PostQuantum {
 		// This is the seed in the key itself and not a copy, so it must not be cleared.
 		seed, err := k.pq.Bytes()
@@ -131,14 +135,16 @@ func CheckPassphrase(passphrase []byte) error {
 }
 
 // Protect returns the content of a private key file that needs a passphrase.
-func (k *PrivateKey) Protect(passphrase []byte) ([]byte, error) {
+func (k *PrivateKey) Protect(passphrase []byte) ([]byte, error) { return protect(k, passphrase) }
+
+func protect(key interface{ MarshalPEM() ([]byte, error) }, passphrase []byte) ([]byte, error) {
 	if err := CheckPassphrase(passphrase); err != nil {
 		return nil, err
 	}
 
-	plain, err := k.MarshalText()
+	plain, err := key.MarshalPEM()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("protect key: %w", err)
 	}
 
 	defer clear(plain)
@@ -202,24 +208,31 @@ func newGCM(key []byte) (cipher.AEAD, error) {
 // key is protected and there is no passphrase, the error is [ErrPassphraseRequired]. A passphrase for
 // a key that is not protected is ignored.
 func ParsePrivateKey(data, passphrase []byte) (*PrivateKey, error) {
+	block, err := privateBlock(data, passphrase)
+	if err != nil {
+		return nil, err
+	}
+
+	defer clear(block.Bytes)
+
+	return parsePrivateBlock(block, passphrase)
+}
+
+// privateBlock returns the PEM block of a key, without the protection if it has one of ours.
+func privateBlock(data, passphrase []byte) (*pem.Block, error) {
 	block, _ := pem.Decode(data)
 	if block == nil {
 		return nil, fmt.Errorf("%w: it has no PEM block", ErrKeyFormat)
 	}
 
-	defer clear(block.Bytes)
-
-	switch block.Type {
-	case pemProtected:
-		return parseProtected(block.Bytes, passphrase)
-	case pemPublic, pemPQPublic:
-		return nil, fmt.Errorf("%w: this is a public key, and a private key is needed", ErrKeyFormat)
-	default:
-		return parsePrivateBlock(block, passphrase)
+	if block.Type == pemProtected {
+		return openProtected(block.Bytes, passphrase)
 	}
+
+	return block, nil
 }
 
-func parseProtected(data, passphrase []byte) (*PrivateKey, error) {
+func openProtected(data, passphrase []byte) (*pem.Block, error) {
 	if len(data) < protectHeaderSize {
 		return nil, fmt.Errorf("%w: it is cut short", ErrKeyFormat)
 	}
@@ -247,9 +260,7 @@ func parseProtected(data, passphrase []byte) (*PrivateKey, error) {
 		return nil, fmt.Errorf("%w: there is no key in it", ErrKeyFormat)
 	}
 
-	defer clear(inner.Bytes)
-
-	return parsePrivateBlock(inner, nil)
+	return inner, nil
 }
 
 func parsePrivateBlock(block *pem.Block, passphrase []byte) (*PrivateKey, error) {
@@ -263,6 +274,10 @@ func parsePrivateBlock(block *pem.Block, passphrase []byte) (*PrivateKey, error)
 		return newPQKey(key), nil
 	case pemPrivate, pemRSA:
 		return parseRSAPrivate(block, passphrase)
+	case pemPublic, pemPQPublic:
+		return nil, fmt.Errorf("%w: this is a public key, and a private key is needed", ErrKeyFormat)
+	case pemSigningPrivate, pemSigningPublic:
+		return nil, fmt.Errorf("%w: this key is for signatures, and cannot decrypt", ErrKeyFormat)
 	default:
 		return nil, fmt.Errorf("%w: it has a PEM block of another type", ErrKeyFormat)
 	}

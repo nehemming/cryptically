@@ -46,6 +46,10 @@ func isOld(from *source) bool {
 }
 
 func decryptOld(ctx context.Context, path string, from io.Reader, key *PrivateKey, boundName string, options DecryptOptions) (Decrypted, error) {
+	if options.Signer != nil {
+		return Decrypted{}, ErrUnsigned
+	}
+
 	var file bytes.Buffer
 	if err := copyAll(ctx, &file, io.LimitReader(from, maxOld+1)); err != nil {
 		return Decrypted{}, err
@@ -74,6 +78,9 @@ type oldReader struct {
 
 // SHA256 returns the checksum of the content.
 func (r *oldReader) SHA256() string { return hex.EncodeToString(r.sum[:]) }
+
+// Signer returns nothing, because gocrypt had no signatures.
+func (r *oldReader) Signer() string { return "" }
 
 func openOld(data []byte, key *PrivateKey, boundName string) (name string, content []byte, encrypted bool, err error) {
 	blocks := map[string][]byte{}

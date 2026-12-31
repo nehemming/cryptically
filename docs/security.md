@@ -11,15 +11,15 @@ This says what cryptically protects, how, and what it cannot do. No outside expe
 | changes a file | make it useless | change what it says without being noticed |
 | gets your private key file | try to guess its passphrase, slowly | use it without that |
 | gets your private key and its passphrase | read files whose names they have | read a file whose random name they do not have |
-| has your public key | **encrypt a file for you, and say it is from someone else** | read what others sent you |
+| has your public key | **encrypt a file for you, and say it is from someone else**, unless you use `--signer` | read what others sent you |
 
 ## What it cannot do
 
-**It does not prove who sent a file.** This matters most for something like a wallet address, which an attacker would like to replace. Compare the SHA-256 checksum that `encrypt` and `decrypt` print, in another way than you sent the file. There are no signatures yet.
+**It does not prove who sent a file, unless it is signed and you check that.** This matters most for something like a wallet address, which an attacker would like to replace. Use [signatures](#signatures), or compare the SHA-256 checksum that `encrypt` and `decrypt` print, in another way than you sent the file.
 
 **It does not know whose public key you have.** Someone who can replace the key on its way to you can read what you encrypt with it. Compare the fingerprint from `cryptically key show` with its owner.
 
-**It cannot protect a computer that is under attack.** Malware that can read your files or your screen, or record your keys, gets the content before it is encrypted, or after it is decrypted. `decrypt --stdout` avoids a decrypted file on the disk, but not this.
+**It cannot protect a computer that is under attack.** Malware that can read your files or your screen, or record your keys, gets the content before it is encrypted, or after it is decrypted. `decrypt --stdout` avoids a decrypted file on the disk, but not this. With `--signer`, it needs a temporary file until the signature is checked, which is encrypted with a key that is only in memory.
 
 **It does not hide that a file is encrypted.** There is no text or fixed pattern in it, so a scanner that looks for known kinds of file finds nothing. But random bytes stand out to anyone who looks for them, and this program, or one like it, can recognize the mark at the start. This is not steganography.
 
@@ -39,6 +39,7 @@ Each file has a new AES-256 key that is never used again. The public key protect
 | Keys, as an option | RSA-OAEP, SHA-256, 4096 bits | For systems that need RSA. It is not safe from quantum computers. Keys of 2048 bits and up still work |
 | Content | AES-256-GCM, in chunks of 64 KiB | Each chunk is checked before any of it is used, and none can be moved, repeated or left out |
 | Integrity | HMAC-SHA256 of the header, and SHA-256 of the content | A wrong key or name is noticed at once, and the checksum can be compared by people |
+| Signatures, if you want them | Ed25519 and ML-DSA-65 | Both have to be forged. ML-DSA is the NIST standard FIPS 204 |
 | Passphrases | Argon2id, 256 MiB, 3 passes | Each guess is slow, and needs a lot of memory |
 | Random numbers | The operating system | |
 
@@ -49,6 +50,21 @@ All of the cryptography is from Go's standard library, except Argon2id, which is
 A random name has 128 random bits. It is a second secret only if an attacker does not have it, and a file normally carries its own name. So rename the file, and send the name another way. The ordinary name of a file adds little, because it can be guessed.
 
 For a split file with a manifest, the secret is inside the manifest. Send that one another way.
+
+### Signatures
+
+A signature is optional. Without one, nothing in a file says who made it.
+
+With `encrypt --sign`, the signature and the fingerprint of the signer are inside the encryption. Somebody who gets the file on its way cannot see who signed it. It is about 3.4 KB longer, or 4.6 KB as text, which is a hint to anyone who knows the size of the content.
+
+`decrypt --signer` writes nothing unless that person signed this content, with this file name and encrypted name, for your key. So nobody can take a signed file that they received, and send it on to you as if the signer had. It does not stop someone from sending you the same signed file again later, so put a date in the content if that matters.
+
+Before you sign, know that:
+
+- **It cannot be taken back.** Whoever decrypts the file can prove to others that you signed it. If you may want to deny it later, do not sign. Compare the checksum instead.
+- **It connects your files.** Everyone who decrypts files with the same signer's fingerprint can see that they are from the same person. Use another signing key for each role that should stay separate.
+
+Without `--signer`, `decrypt` says which fingerprint a signed file has in it, and that it was not checked. Anyone could have written that. Get the public signing key from its owner, and compare its fingerprint, or `--signer` proves nothing.
 
 ### Files
 

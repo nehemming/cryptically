@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -26,6 +27,8 @@ var (
 	errNoKey    = errors.New("--key is needed")
 	errOneFile  = errors.New("--name, --as and --stdout are for one file at a time")
 	errNoOutput = errors.New("--output is needed")
+	errStdin    = errors.New("only one thing can be from standard input")
+	errNoSign   = errors.New("--passphrase-file is for the key of --sign")
 	errSize     = errors.New("needs a size, such as 500K, 10M or 1G")
 )
 
@@ -37,6 +40,8 @@ func (a *App) encrypt(ctx context.Context, args []string) error {
 	output := flags.string("output", "o", "the `directory` for the encrypted files (default: the current one)")
 	extension := flags.string("extension", "e", "what the names of encrypted files end with, as `text` (default: .encoded)")
 	split := flags.string("split", "s", "split into files of at most this `size`, such as 500K or 10M")
+	signFile := flags.string("sign", "", "sign with this private key `file`, to prove that the files are from you")
+	passphraseFile := flags.string("passphrase-file", "p", "read the passphrase of the signing key from a `file`, or - for standard input")
 	flags.BoolVar(&options.Random, "random", false, "use random names, which are then needed to decrypt")
 	flags.shorten("random", "r")
 	flags.StringVar(&options.Prefix, "prefix", "", "start random names with this `text`")
@@ -52,8 +57,8 @@ func (a *App) encrypt(ctx context.Context, args []string) error {
 		return err
 	}
 
-	if *keyFile == "" {
-		return fmt.Errorf("%w: %w", ErrUsage, errNoKey)
+	if err = checkEncrypt(files, *keyFile, *signFile, *passphraseFile); err != nil {
+		return fmt.Errorf("%w: %w", ErrUsage, err)
 	}
 
 	settings, err := config.Load()
@@ -74,10 +79,34 @@ func (a *App) encrypt(ctx context.Context, args []string) error {
 		return err
 	}
 
+	if *signFile != "" {
+		if options.Signer, err = a.signingKey(ctx, *signFile, *passphraseFile); err != nil {
+			return err
+		}
+	}
+
 	for _, file := range files {
 		if err := a.encryptOne(ctx, file, key, options); err != nil {
 			return fmt.Errorf("%s: %w", file, err)
 		}
+	}
+
+	return nil
+}
+
+func checkEncrypt(files []string, keyFile, signFile, passphraseFile string) error {
+	if keyFile == "" {
+		return errNoKey
+	}
+
+	if signFile == "" && passphraseFile != "" {
+		return errNoSign
+	}
+
+	// A second use of standard input would find it empty, and encrypt nothing.
+	paths := slices.Concat(files, []string{keyFile, signFile, passphraseFile})
+	if first := slices.Index(paths, "-"); first >= 0 && slices.Contains(paths[first+1:], "-") {
+		return errStdin
 	}
 
 	return nil
@@ -99,14 +128,14 @@ func (a *App) encryptOne(ctx context.Context, file string, key *cryptically.Publ
 		return err
 	}
 
-	a.print(file + "\n  sha256    " + result.SHA256 + "\n")
+	a.print(oneLine(file) + "\n  sha256    " + result.SHA256 + "\n")
 
 	for _, made := range result.Files {
-		a.print("  made      " + made + "\n")
+		a.print("  made      " + oneLine(made) + "\n")
 	}
 
 	if result.Manifest != "" {
-		a.print("  manifest  " + result.Manifest + " (decrypt this one, with all of the others beside it)\n")
+		a.print("  manifest  " + oneLine(result.Manifest) + " (decrypt this one, with all of the others beside it)\n")
 	}
 
 	return nil
@@ -123,6 +152,7 @@ func (a *App) decrypt(ctx context.Context, args []string) error {
 	flags.StringVar(&options.BoundName, "name", "", "the `name` that the encrypted file had, if it was renamed")
 	flags.shorten("name", "n")
 	flags.StringVar(&options.FileName, "as", "", "the `name` for the decrypted file, in place of its original name")
+	signerFile := flags.string("signer", "", "the public key `file` of who has to have signed this, or it fails")
 	limit := flags.string("max-size", "", "the most that a compressed file can expand to, as a `size` (default: "+defaultMaxSize+")")
 	toStdout := flags.bool("stdout", "c", "write the content to standard output, not to a file")
 	flags.BoolVar(&options.Overwrite, "force", false, "replace files that are already there")
@@ -145,6 +175,12 @@ func (a *App) decrypt(ctx context.Context, args []string) error {
 		options.Output = a.Stdout
 	}
 
+	if *signerFile != "" {
+		if options.Signer, err = a.verifyingKey(ctx, *signerFile); err != nil {
+			return err
+		}
+	}
+
 	// Without a key, this can still open what gocrypt made without one.
 	var key *cryptically.PrivateKey
 	if *keyFile != "" {
@@ -154,7 +190,7 @@ func (a *App) decrypt(ctx context.Context, args []string) error {
 	}
 
 	// The sender chose the names of the files, so one could be the name of your key.
-	options.Keep = []string{*keyFile, *passphraseFile}
+	options.Keep = []string{*keyFile, *passphraseFile, *signerFile}
 
 	return a.decryptAll(ctx, files, key, options)
 }
@@ -219,12 +255,21 @@ func (a *App) decryptAll(ctx context.Context, files []string, key *cryptically.P
 }
 
 func (a *App) showDecrypted(file string, result cryptically.Decrypted) {
+	file = oneLine(file)
 	text := file + "\n  sha256    " + result.SHA256
 
+	if result.Verified {
+		text += "\n  signed by " + result.Signer + " (checked)"
+	}
+
 	if result.Path != "" {
-		a.print(text + "\n  made      " + result.Path + "\n")
+		a.print(text + "\n  made      " + oneLine(result.Path) + "\n")
 	} else {
 		a.warn(text)
+	}
+
+	if result.Signer != "" && !result.Verified {
+		a.warn("note: " + file + " says that it is signed by " + result.Signer + ", and this was not checked (use --signer)")
 	}
 
 	if result.Unencrypted {
@@ -304,7 +349,7 @@ func (a *App) qrMakeOne(ctx context.Context, file, directory string, force bool)
 
 		// The name of the file can be a secret, so the pictures do not have it. This is from the code.
 		name := fmt.Sprintf("qr-%s-%03d.png", strings.ToLower(strings.Split(text, ":")[1][:8]), i+1)
-		made[i] = group.Path(name)
+		made[i] = oneLine(group.Path(name))
 
 		picture, err := group.Create(name, atomicfile.Private)
 		if err != nil {
@@ -320,8 +365,8 @@ func (a *App) qrMakeOne(ctx context.Context, file, directory string, force bool)
 		return fmt.Errorf("make QR codes: %w", err)
 	}
 
-	a.print(file + "\n  made      " + strings.Join(made, "\n  made      ") + "\n")
-	a.print("The pictures do not have the name of the file, which is needed to decrypt it: " + filepath.Base(file) + "\n")
+	a.print(oneLine(file) + "\n  made      " + strings.Join(made, "\n  made      ") + "\n")
+	a.print("The pictures do not have the name of the file, which is needed to decrypt it: " + oneLine(filepath.Base(file)) + "\n")
 
 	return nil
 }
@@ -362,7 +407,7 @@ func (a *App) qrJoin(ctx context.Context, args []string) error {
 		return fmt.Errorf("join: %w", err)
 	}
 
-	a.print("made  " + *output + "\n")
+	a.print("made  " + oneLine(*output) + "\n")
 
 	return nil
 }

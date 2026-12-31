@@ -114,7 +114,7 @@ func (a *App) print(text string) {
 }
 
 func (a *App) report(err error) {
-	a.warn("cryptically: " + err.Error())
+	a.warn("cryptically: " + oneLine(err.Error()))
 }
 
 // warn writes a line to standard error.
@@ -122,8 +122,11 @@ func (a *App) warn(text string) {
 	_, _ = io.WriteString(a.Stderr, printable(text)+"\n")
 }
 
+// oneLine keeps a name that somebody else chose from looking like a line of its own.
+func oneLine(text string) string { return strings.ReplaceAll(text, "\n", `\n`) }
+
 // printable replaces characters that could control a terminal, except new lines. The text can have
-// names in it that somebody else chose.
+// names in it that somebody else chose, and those need oneLine first.
 func printable(text string) string {
 	var clean strings.Builder
 

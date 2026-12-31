@@ -22,6 +22,9 @@ type ReaderOptions struct {
 	// MaxExpanded limits what compressed content can expand to, in bytes. Zero means no limit. A small
 	// file can expand to a thousand times its size.
 	MaxExpanded int64
+	// Signer is who has to have signed the content. If it is nil, a signature is not checked. As with
+	// everything else about the content, this is known only once Read returns [io.EOF].
+	Signer *VerifyingKey
 }
 
 // Reader decrypts a stream.
@@ -34,6 +37,9 @@ type Reader struct {
 	sum      hash.Hash
 	limit    int64 // what can still be read, or below zero for no limit
 	err      error
+
+	key     *PrivateKey
+	options ReaderOptions
 }
 
 // NewReader returns a reader that decrypts another. It reads the start of that, and returns [ErrKey]
@@ -62,7 +68,7 @@ func newReader(from io.Reader, key *PrivateKey, options ReaderOptions) (*Reader,
 		return nil, err
 	}
 
-	r := &Reader{sum: sha256.New(), limit: -1}
+	r := &Reader{sum: sha256.New(), limit: -1, key: key, options: options}
 
 	return r, r.describe(&chunkReader{from: buffered, opener: opener}, options)
 }
@@ -139,10 +145,16 @@ func (r *Reader) describe(from io.Reader, options ReaderOptions) error {
 	}
 
 	r.fileName = string(name)
-	r.tail = &tailReader{from: from}
+	r.tail = &tailReader{from: from, size: sha256.Size}
 	r.body = r.tail
 
-	if start[0] > kindManifest || start[1] > compressionDeflate {
+	if start[0] == kindSigned {
+		r.tail.size += signerSize + signatureSize
+	} else if options.Signer != nil && start[0] == kindFile {
+		return ErrUnsigned
+	}
+
+	if start[0] > kindSigned || start[1] > compressionDeflate {
 		return fmt.Errorf("%w: a later version of cryptically made it", ErrFormat)
 	}
 
@@ -165,6 +177,17 @@ func (r *Reader) FileName() string { return r.fileName }
 
 // SHA256 returns the checksum of what was read, in hexadecimal.
 func (r *Reader) SHA256() string { return hex.EncodeToString(r.sum.Sum(nil)) }
+
+// Signer returns the fingerprint of whoever the content says has signed it, or "" if it is not signed.
+// It is known only once Read has returned [io.EOF]. Unless [ReaderOptions] had the key of the signer,
+// nothing has checked this, and anyone could have written it.
+func (r *Reader) Signer() string {
+	if len(r.tail.held) <= sha256.Size {
+		return ""
+	}
+
+	return showFingerprint(r.tail.held[sha256.Size:][:signerSize])
+}
 
 // Read returns decrypted content. The error is [io.EOF] only if all of it was there and unchanged.
 func (r *Reader) Read(data []byte) (int, error) {
@@ -207,18 +230,31 @@ func (r *Reader) finish() error {
 		}
 	}
 
-	if !bytes.Equal(r.tail.held, r.sum.Sum(nil)) {
+	sum := r.sum.Sum(nil)
+	if !bytes.Equal(r.tail.held[:sha256.Size], sum) {
 		return ErrDamaged
+	}
+
+	if signer := r.options.Signer; signer != nil && !r.manifest {
+		who, signature := r.tail.held[sha256.Size:][:signerSize], r.tail.held[sha256.Size+signerSize:]
+		if !bytes.Equal(who, signer.digest()) {
+			return fmt.Errorf("%w: it says that it is from %s", ErrSignature, showFingerprint(who))
+		}
+
+		if !signer.verify(signedMessage(who, r.key.public, r.options.BoundName, r.fileName, sum), signature) {
+			return ErrSignature
+		}
 	}
 
 	return io.EOF
 }
 
-// tailReader returns everything except the checksum at the end, which it holds back.
+// tailReader returns everything except the checksum and signature at the end, which it holds back.
 type tailReader struct {
 	from io.Reader
+	size int // of the end
 	held []byte
-	// buffer has what was read and not returned yet. Its last bytes could be the checksum.
+	// buffer has what was read and not returned yet. Its last bytes could be the end.
 	buffer []byte
 	ended  bool
 }
@@ -228,24 +264,24 @@ func (r *tailReader) Read(data []byte) (int, error) {
 		return 0, nil
 	}
 
-	for !r.ended && len(r.buffer) <= sha256.Size {
+	for !r.ended && len(r.buffer) <= r.size {
 		next := make([]byte, chunkSize)
 		count, err := r.from.Read(next)
 		r.buffer = append(r.buffer, next[:count]...)
 
 		if errors.Is(err, io.EOF) {
-			if len(r.buffer) < sha256.Size {
+			if len(r.buffer) < r.size {
 				return 0, ErrDamaged
 			}
 
 			r.ended = true
-			r.held = r.buffer[len(r.buffer)-sha256.Size:]
+			r.held = r.buffer[len(r.buffer)-r.size:]
 		} else if err != nil {
 			return 0, err //nolint:wrapcheck // from the chunk reader
 		}
 	}
 
-	ready := r.buffer[:len(r.buffer)-sha256.Size]
+	ready := r.buffer[:len(r.buffer)-r.size]
 	if len(ready) == 0 {
 		return 0, io.EOF
 	}

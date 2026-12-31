@@ -11,6 +11,7 @@ One program, `cryptically`, replaces `gocrypt` and `gokeygen`, and the package `
 - Post-quantum keys, which are the default. A configuration file or an environment variable can make RSA the default.
 - Options in the POSIX and GNU style.
 - Splitting, with an encrypted manifest for parts with random names.
+- Optional signatures, with Ed25519 and ML-DSA-65 together. `keygen --signing`, `encrypt --sign` and `decrypt --signer`.
 - Compression, and text files.
 - QR codes, and joining what a reader found in them.
 - SHA-256 checksums of the content, inside the file and on the screen.

@@ -18,7 +18,39 @@ import (
 const (
 	privateSuffix = "_private.pem"
 	publicSuffix  = "_public.pem"
+	// signingInfix makes "me_signing_private.pem", so that a person can have both kinds with one name.
+	signingInfix = "_signing"
 )
+
+// secretKey is a private key of either kind, and publicKey belongs to one.
+type secretKey interface {
+	MarshalPEM() ([]byte, error)
+	Protect(passphrase []byte) ([]byte, error)
+}
+
+type publicKey interface {
+	MarshalText() ([]byte, error)
+	Fingerprint() string
+}
+
+type keyPair struct {
+	secret secretKey
+	shared publicKey
+}
+
+// newPair takes the result of making or reading a key of either kind.
+func newPair[Public publicKey, Secret interface {
+	secretKey
+	Public() Public
+}](key Secret, err error) (keyPair, error) {
+	if err != nil {
+		return keyPair{}, err
+	}
+
+	return keyPair{key, key.Public()}, nil
+}
+
+var errSigningType = errors.New("--signing and --type cannot be used together")
 
 var errMore = errors.New("something follows the key in this file, and would be lost, so move it to another file first")
 
@@ -28,10 +60,15 @@ func (a *App) keygen(ctx context.Context, args []string) error {
 	kind := flags.string("type", "t", "the `type` of key: pq (post-quantum, the default) or rsa")
 	file := flags.string("passphrase-file", "p", "read the passphrase from a `file`, or - for standard input")
 	open := flags.bool("no-passphrase", "", "do not protect the private key")
+	signing := flags.bool("signing", "", "make keys for signatures: NAME_signing_private.pem and NAME_signing_public.pem")
 
 	names, err := a.parse(flags, args, 1, -1)
 	if err != nil {
 		return err
+	}
+
+	if *signing && *kind != "" {
+		return fmt.Errorf("%w: %w", ErrUsage, errSigningType)
 	}
 
 	settings, err := config.Load()
@@ -44,6 +81,11 @@ func (a *App) keygen(ctx context.Context, args []string) error {
 		return fmt.Errorf("%w: %w", ErrUsage, err)
 	}
 
+	generate, infix := func() (keyPair, error) { return newPair(cryptically.GenerateKey(keyType)) }, ""
+	if *signing {
+		generate, infix = func() (keyPair, error) { return newPair(cryptically.GenerateSigningKey()) }, signingInfix
+	}
+
 	passphrase, err := a.protection(ctx, *open, *file, true)
 	if err != nil {
 		return err
@@ -52,7 +94,7 @@ func (a *App) keygen(ctx context.Context, args []string) error {
 	defer clear(passphrase)
 
 	for _, name := range names {
-		if err := a.makePair(ctx, name, keyType, passphrase); err != nil {
+		if err := a.makePair(ctx, name+infix, generate, passphrase); err != nil {
 			return err
 		}
 	}
@@ -75,7 +117,7 @@ func (a *App) protection(ctx context.Context, open bool, file string, useEnviron
 	return nil, nil
 }
 
-func (a *App) makePair(ctx context.Context, name string, kind cryptically.KeyType, passphrase []byte) error {
+func (a *App) makePair(ctx context.Context, name string, generate func() (keyPair, error), passphrase []byte) error {
 	group, err := atomicfile.Open(filepath.Dir(name), false)
 	if err != nil {
 		return fmt.Errorf("make key: %w", err)
@@ -96,19 +138,19 @@ func (a *App) makePair(ctx context.Context, name string, kind cryptically.KeyTyp
 	}
 
 	// An RSA key can take seconds.
-	key, err := interrupt.Wait(ctx, func() (*cryptically.PrivateKey, error) { return cryptically.GenerateKey(kind) })
+	key, err := interrupt.Wait(ctx, generate)
 	if err != nil {
 		return fmt.Errorf("make key: %w", err)
 	}
 
-	privateText, err := privateText(key, passphrase)
+	privateText, err := privateText(key.secret, passphrase)
 	if err != nil {
 		return err
 	}
 
 	defer clear(privateText)
 
-	publicText, err := key.Public().MarshalText()
+	publicText, err := key.shared.MarshalText()
 	if err != nil {
 		return fmt.Errorf("make key: %w", err)
 	}
@@ -125,19 +167,19 @@ func (a *App) makePair(ctx context.Context, name string, kind cryptically.KeyTyp
 	}
 
 	a.print(fmt.Sprintf("private key  %s (keep this secret, and keep a copy)\npublic key   %s (give this to others)\n%s  %s\n",
-		name+privateSuffix, name+publicSuffix, "fingerprint", key.Public().Fingerprint()))
+		oneLine(name+privateSuffix), oneLine(name+publicSuffix), "fingerprint", key.shared.Fingerprint()))
 
 	return nil
 }
 
-func privateText(key *cryptically.PrivateKey, passphrase []byte) ([]byte, error) {
+func privateText(key secretKey, passphrase []byte) ([]byte, error) {
 	var (
 		text []byte
 		err  error
 	)
 
 	if passphrase == nil {
-		text, err = key.MarshalText()
+		text, err = key.MarshalPEM()
 	} else {
 		text, err = key.Protect(passphrase)
 	}
@@ -161,26 +203,61 @@ func (a *App) keyShow(ctx context.Context, args []string) error {
 	}
 
 	for _, path := range paths {
-		kind := "public"
-
-		key, err := a.publicKey(ctx, path)
-		if errors.Is(err, cryptically.ErrKeyFormat) {
-			private, privateErr := a.privateKey(ctx, path, *file)
-			if privateErr != nil {
-				return privateErr
-			}
-
-			kind, key, err = "private", private.Public(), nil
-		}
-
+		kind, key, err := a.anyKey(ctx, path, *file)
 		if err != nil {
 			return err
 		}
 
-		a.print(fmt.Sprintf("%s\n  %s key, %s (%s)\n  %s\n", path, kind, key.Type(), key.Type().Algorithm(), key.Fingerprint()))
+		a.print(fmt.Sprintf("%s\n  %s\n  %s\n", oneLine(path), kind+describeKey(key), key.Fingerprint()))
 	}
 
 	return nil
+}
+
+func describeKey(key publicKey) string {
+	if key, ok := key.(*cryptically.PublicKey); ok {
+		return " key, " + key.Type().String() + " (" + key.Type().Algorithm() + ")"
+	}
+
+	return " key for signatures (" + cryptically.SigningAlgorithm + ")"
+}
+
+// anyKey returns the public part of a key of any kind. It reads the file once, which can be standard input.
+func (a *App) anyKey(ctx context.Context, path, passphraseFile string) (kind string, key publicKey, err error) {
+	data, err := a.readInput(ctx, path, maxKeyFile)
+	if err != nil {
+		return "", nil, err
+	}
+
+	defer clear(data)
+
+	if public, failed := cryptically.ParsePublicKey(data); failed == nil {
+		return "public", public, nil
+	}
+
+	if verifying, failed := cryptically.ParseVerifyingKey(data); failed == nil {
+		return "public", verifying, nil
+	}
+
+	pair, err := openKey(ctx, a, data, path, passphraseFile, parseSecret)
+
+	return "private", pair.shared, err
+}
+
+// anySecret reads a private key, or a key that signs.
+func (a *App) anySecret(ctx context.Context, path, passphraseFile string) (keyPair, error) {
+	return readKey(ctx, a, path, passphraseFile, parseSecret)
+}
+
+func parseSecret(data, passphrase []byte) (keyPair, error) {
+	pair, err := newPair(cryptically.ParsePrivateKey(data, passphrase))
+	if errors.Is(err, cryptically.ErrKeyFormat) {
+		if signing, failed := newPair(cryptically.ParseSigningKey(data, passphrase)); failed == nil {
+			return signing, nil
+		}
+	}
+
+	return pair, err
 }
 
 func passphraseFlag(flags *flagSet) *string {
@@ -197,12 +274,12 @@ func (a *App) keyPublic(ctx context.Context, args []string) error {
 		return err
 	}
 
-	key, err := a.privateKey(ctx, paths[0], *file)
+	key, err := a.anySecret(ctx, paths[0], *file)
 	if err != nil {
 		return err
 	}
 
-	text, err := key.Public().MarshalText()
+	text, err := key.shared.MarshalText()
 	if err != nil {
 		return fmt.Errorf("write public key: %w", err)
 	}
@@ -234,7 +311,7 @@ func (a *App) keyPassphrase(ctx context.Context, args []string) error {
 		return err
 	}
 
-	key, err := a.privateKey(ctx, path, *file)
+	key, err := a.anySecret(ctx, path, *file)
 	if err != nil {
 		return err
 	}
@@ -246,7 +323,7 @@ func (a *App) keyPassphrase(ctx context.Context, args []string) error {
 
 	defer clear(passphrase)
 
-	text, err := privateText(key, passphrase)
+	text, err := privateText(key.secret, passphrase)
 	if err != nil {
 		return err
 	}
@@ -261,7 +338,7 @@ func (a *App) keyPassphrase(ctx context.Context, args []string) error {
 		return fmt.Errorf("change passphrase: %w", err)
 	}
 
-	a.print("Changed " + path + ". Copies of the old file still open with the old passphrase.\n")
+	a.print("Changed " + oneLine(path) + ". Copies of the old file still open with the old passphrase.\n")
 
 	return nil
 }

@@ -59,7 +59,7 @@ func TestKeyFiles(t *testing.T) {
 				t.Errorf("public key: got %v, %v", got, failed)
 			}
 
-			open, err := key.MarshalText()
+			open, err := key.MarshalPEM()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -98,7 +98,7 @@ func TestKeyFiles(t *testing.T) {
 // second file had a key of zeros.
 func TestSavingLeavesKeyAlone(t *testing.T) {
 	for kind, key := range keys() {
-		first, err := key.MarshalText()
+		first, err := key.MarshalPEM()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -107,7 +107,7 @@ func TestSavingLeavesKeyAlone(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		second, err := key.MarshalText()
+		second, err := key.MarshalPEM()
 		if err != nil || !bytes.Equal(first, second) {
 			t.Errorf("%s: the second file has another key: %v", kind, err)
 		}

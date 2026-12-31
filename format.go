@@ -133,9 +133,12 @@ func chunkNonce(number uint64, last bool) []byte {
 // Inside the encryption, the content follows a description of it, and its SHA-256 checksum ends it:
 //
 //	kind 1 | compression 1 | length of the file name 2 | file name | content | checksum 32
+//
+// In a signed file, the fingerprint of the signer (32) and the signature follow the checksum.
 const (
 	kindFile     = 0
 	kindManifest = 1
+	kindSigned   = 2
 
 	compressionNone    = 0
 	compressionDeflate = 1

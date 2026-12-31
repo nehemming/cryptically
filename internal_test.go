@@ -68,7 +68,7 @@ func TestCraftedContent(t *testing.T) {
 		want    error
 	}{
 		"normal":              {raw{name: "a", body: "b"}, nil},
-		"later kind":          {raw{kind: 2, name: "a"}, ErrFormat},
+		"later kind":          {raw{kind: kindSigned + 1, name: "a"}, ErrFormat},
 		"later compression":   {raw{compression: 2, name: "a"}, ErrFormat},
 		"wrong checksum":      {raw{name: "a", body: "b", badSum: true}, ErrDamaged},
 		"not compressed":      {raw{compression: compressionDeflate, name: "a", body: "\xff\xff\xff"}, ErrDamaged},

@@ -55,8 +55,8 @@ func readOptions(flags *flag.FlagSet, args []string) (rest []string, ended bool,
 				next.value, args = args[0], args[1:]
 			}
 
-			if err := next.option.Value.Set(next.value); err != nil {
-				return nil, false, fmt.Errorf("%s: %w", optionName(next.option), err)
+			if err := next.set(); err != nil {
+				return nil, false, err
 			}
 		}
 	}
@@ -83,6 +83,20 @@ type given struct {
 // needsValue says that the value is the next argument.
 func (g given) needsValue() bool {
 	return !g.hasValue && !isBool(g.option)
+}
+
+// set refuses an empty value. A script with a variable that is not set would otherwise turn off a check
+// without a word.
+func (g given) set() error {
+	if g.value == "" {
+		return fmt.Errorf("%s %w", optionName(g.option), errNeedsValue)
+	}
+
+	if err := g.option.Value.Set(g.value); err != nil {
+		return fmt.Errorf("%s: %w", optionName(g.option), err)
+	}
+
+	return nil
 }
 
 // splitOption returns the options in one argument, such as --env, --env=prod, -v or -vx. Only the

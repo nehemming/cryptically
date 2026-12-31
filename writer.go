@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"slices"
 )
 
 var errClosed = errors.New("write after close")
@@ -23,6 +24,8 @@ type WriterOptions struct {
 	// Compress makes the content smaller first, with DEFLATE, the method of zip files. The size of the
 	// result then depends on the content, so do not use this if an attacker can choose a part of it.
 	Compress bool
+	// Signer proves who encrypted the content, if it is not nil.
+	Signer *SigningKey
 
 	manifest bool
 }
@@ -33,6 +36,9 @@ type Writer struct {
 	compress *flate.Writer
 	sum      hash.Hash
 	err      error
+
+	to      *PublicKey
+	options WriterOptions
 }
 
 // NewWriter returns a writer that encrypts for the owner of a key, and writes the result to another.
@@ -70,11 +76,13 @@ func NewWriter(to io.Writer, key *PublicKey, options WriterOptions) (*Writer, er
 		return nil, err
 	}
 
-	w := &Writer{chunks: &chunkWriter{to: to, sealer: sealer, buffer: make([]byte, 0, chunkSize+tagSize)}, sum: sha256.New()}
+	w := &Writer{chunks: &chunkWriter{to: to, sealer: sealer, buffer: make([]byte, 0, chunkSize+tagSize)}, sum: sha256.New(), to: key, options: options}
 	description := []byte{kindFile, compressionNone}
 
 	if options.manifest {
 		description[0] = kindManifest
+	} else if options.Signer != nil {
+		description[0] = kindSigned
 	}
 
 	if options.Compress {
@@ -125,7 +133,20 @@ func (w *Writer) Close() error {
 		}
 	}
 
-	if _, err := w.chunks.Write(w.sum.Sum(nil)); err != nil {
+	end := w.sum.Sum(nil)
+
+	if signer := w.options.Signer; signer != nil && !w.options.manifest {
+		who := signer.public.digest()
+
+		signature, err := signer.sign(signedMessage(who, w.to, w.options.BoundName, w.options.FileName, end))
+		if err != nil {
+			return err
+		}
+
+		end = slices.Concat(end, who, signature)
+	}
+
+	if _, err := w.chunks.Write(end); err != nil {
 		return err
 	}
 

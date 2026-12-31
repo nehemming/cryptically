@@ -6,7 +6,6 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
-	"encoding/base64"
 	"fmt"
 	"strings"
 )
@@ -130,11 +129,9 @@ func newRSAPublicKey(key *rsa.PublicKey) (*PublicKey, error) {
 func (k *PublicKey) Type() KeyType { return k.kind }
 
 // Fingerprint returns a short text that only this key has, to compare with its owner.
-func (k *PublicKey) Fingerprint() string {
-	sum := sha256.Sum256(append([]byte(k.kind.Algorithm()+"\x00"), k.bytes()...))
+func (k *PublicKey) Fingerprint() string { return showFingerprint(k.digest()) }
 
-	return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:])
-}
+func (k *PublicKey) digest() []byte { return keyDigest(k.kind.Algorithm(), k.bytes()) }
 
 func (k *PublicKey) bytes() []byte {
 	if k.kind == RSA {
@@ -148,10 +145,10 @@ func (k *PublicKey) bytes() []byte {
 func (k *PrivateKey) Public() *PublicKey { return k.public }
 
 // String describes the key without its secret part, so that it is safe to log.
-func (k *PrivateKey) String() string { return "private key of " + k.public.Fingerprint() }
+func (k PrivateKey) String() string { return "private key of " + k.public.Fingerprint() }
 
 // GoString is the same as String.
-func (k *PrivateKey) GoString() string { return k.String() }
+func (k PrivateKey) GoString() string { return k.String() }
 
 // encapsulate makes a new secret for one file, and the form of it that only the private key can read.
 func (k *PublicKey) encapsulate(info []byte) (encapsulated, secret []byte, err error) {
