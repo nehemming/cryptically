@@ -1,123 +1,215 @@
 # Security
 
-This says what cryptically protects, how, and what it cannot do. No outside expert has audited it.
+This guide says how cryptically protects files, where that protection ends, and how it is tested. The [file format](format.md) has the exact details for programmers.
 
-## What it protects
+- [Summary](#summary)
+- [How a file is protected](#how-a-file-is-protected)
+- [Strengths](#strengths)
+- [Weaknesses](#weaknesses)
+- [Known vulnerabilities](#known-vulnerabilities)
+- [Attacks and defences](#attacks-and-defences)
+- [Signatures](#signatures)
+- [Keys](#keys)
+- [How it is tested](#how-it-is-tested)
+- [Check that your own files can be decrypted](#check-that-your-own-files-can-be-decrypted)
+- [Check that the program is genuine](#check-that-the-program-is-genuine)
 
-| Someone who | can | cannot |
+## Summary
+
+| Question | Answer |
+| --- | --- |
+| Can someone read a file without the private key? | No known attack can do this, including one with a quantum computer if the key is post-quantum |
+| Can someone change a file unnoticed? | No. Every changed, missing or moved byte is refused |
+| Can someone tell who sent a file? | Only the receiver can, and only if it was signed |
+| Can someone send you a file and pretend to be somebody else? | Yes, unless you check the signature. Your public key lets anyone encrypt a file for you |
+| Can a lost key or passphrase be recovered? | No |
+
+## How a file is protected
+
+1. The program creates a random secret for the file. It is never used again.
+2. The public key protects that secret, so that only the private key can recover it.
+3. An encryption key is derived from the secret, a random salt and the name of the file.
+4. The content is encrypted in chunks of 64 KiB. Each has a tag that shows any change.
+5. A checksum of the whole content, and the signature if there is one, are encrypted with it.
+
+| Purpose | Method | Standard |
 | --- | --- | --- |
-| gets an encrypted file | see its size and its name, which has the original name in it without `--random`, and find out that cryptically made it if they look for that | read it, or see who it is for |
-| has a quantum computer later | break the X25519 half of a post-quantum key, and all of an RSA key | break the ML-KEM half |
-| changes a file | make it useless | change what it says without being noticed |
-| gets a private key file that has a passphrase | try to guess the passphrase, slowly | use the key without it |
-| gets a private key that has no passphrase, or gets the key and its passphrase | read files whose names they have | read a file whose random name they do not have |
-| has your public key | **encrypt a file for you, and say it is from someone else**, unless you use `--signer` | read what others sent you |
+| Protect the secret, by default | HPKE with ML-KEM-768 and X25519 | RFC 9180, FIPS 203, RFC 7748 |
+| Protect the secret, as an option | RSA-OAEP with SHA-256, 4096 bits | RFC 8017 |
+| Derive keys | HKDF-SHA256 | RFC 5869 |
+| Encrypt the content | AES-256-GCM | FIPS 197, SP 800-38D |
+| Check the key and the header | HMAC-SHA256 | FIPS 198-1 |
+| Check the content | SHA-256 | FIPS 180-4 |
+| Sign | Ed25519 and ML-DSA-65 together | RFC 8032, FIPS 204 |
+| Protect a private key with a passphrase | Argon2id, 256 MiB, 3 passes | RFC 9106 |
+| Split a private key into sheets | Shamir's secret sharing | Published in 1979 |
 
-## What it cannot do
+Random numbers come from the operating system. The methods come from Go's standard library, except for Argon2id, which is from the Go team's `golang.org/x/crypto`, and the secret sharing, which is about 60 lines in this project. The file format, which combines these methods, is also specific to this project.
 
-**It does not prove who sent a file, unless it is signed and you check that.** This matters most for something like a wallet address, which an attacker would like to replace. Use [signatures](#signatures), or compare the SHA-256 checksum that `encrypt` and `decrypt` print, in another way than you sent the file.
+## Strengths
 
-**It does not know whose public key you have.** Someone who can replace the key on its way to you can read what you encrypt with it. Compare the fingerprint from `cryptically key show` with its owner.
+- **Two methods protect each post-quantum key.** An attacker has to break both ML-KEM-768 and X25519. If a weakness is found in the newer one, the older one still protects the file.
+- **Every file has its own key.** Breaking one file does not help with another.
+- **The same content never encrypts to the same file.** Nobody can encrypt a guess with your public key and compare the result with a file, even for an empty file. Only the size can be compared.
+- **Chunks cannot be changed, moved, repeated, removed or exchanged between files.** The number of each chunk, and whether it is the last, are part of its encryption.
+- **Nothing gets its name until it is complete and correct.** An error or Ctrl-C leaves no partial file.
+- **Slow passphrase guessing.** Each guess needs 256 MiB of memory and about a tenth of a second on a current laptop.
+- **Few dependencies.** Four modules are built in, and the build fails if there is another.
 
-**It cannot protect a computer that is under attack.** Malware that can read your files or your screen, or record your keys, gets the content before it is encrypted, or after it is decrypted. `decrypt --stdout` avoids a decrypted file on the disk, but not this. With `--signer`, it needs a temporary file until the signature is checked, which is encrypted with a key that is only in memory.
+### Why chunks do not contain a hash of the previous chunk
 
-**It does not hide that a file is encrypted.** There is no text or fixed pattern in it, so a scanner that looks for known kinds of file finds nothing. But random bytes stand out to anyone who looks for them, and this program, or one like it, can recognize the mark at the start. This is not steganography.
+The number of the chunk, its tag and the checksum at the end already show every change. A chain of hashes would add nothing: whoever has the key of the file could calculate the chain again. Only a signature shows that the content is still what the sender encrypted.
 
-**It does not hide the size.** The size of a file shows that of the content, to the byte unless it is compressed. With `--compress`, it also shows how well that compresses, so do not use it if an attacker can choose part of the content.
+## Weaknesses
 
-**It cannot undo a loss.** If the private key, its passphrase, or a random name that the file no longer has is lost, the file cannot be decrypted. There is no recovery method.
+**A signature is needed to prove who sent a file.** Without one, a file that decrypts correctly can be from anyone who has your public key. This matters most for payment details, such as a wallet address. Use a [signature](#signatures), or compare the SHA-256 checksum by another route.
 
-**It does not delete the original.** On modern disks, no program can be sure to erase a file. Use disk encryption.
+**It cannot tell whose public key you have.** If somebody replaces a public key before it reaches you, they can read what you encrypt with it. Compare the fingerprint from `key show` with its owner.
 
-## How it works
+**Loss of the private key exposes earlier files too.** Whoever gets the key can read every file that was encrypted for it, including those collected years before. There is no forward secrecy. Use a passphrase, and make a new key if one could have been copied.
 
-Each file has a new AES-256 key that is never used again. The public key protects a secret for it, and HKDF combines that with the name of the file.
+**The size is visible.** The size of a file shows that of the content, to the byte unless it is compressed. With `--compress`, it also shows how well the content compresses, so do not compress if an attacker can choose part of the content.
 
-| Purpose | Choice | Reason |
+**The use of encryption is visible.** There is no readable text in a file, and random names hide the original one. But the content is clearly random, and a program can recognize the mark at the start. That shows the type of key, and whether the file is a part of a split file. Parts that are the same size can also be recognized as a group.
+
+**RSA files can rule out receivers.** Someone who has an RSA file and several RSA public keys can sometimes tell that it is not for one of them. Post-quantum files do not show this.
+
+**It cannot protect a computer that an attacker controls.** Malicious software can read files before they are encrypted or after they are decrypted, and can record a passphrase. Go can also move memory, so keys cannot be reliably erased while the program runs.
+
+**A forced end can leave decrypted content.** If the system kills the program or loses power during `decrypt`, a file with a name that starts with `.cryptically-` can remain. Only you can read it. Delete it.
+
+**It does not erase the original.** Modern disks can keep copies of deleted files. Use disk encryption.
+
+**It has had no independent audit.** The reviews so far were part of its development. The known methods are standard, and the way in which they are combined has not been examined by an outside specialist.
+
+## Known vulnerabilities
+
+There is no known way to read a file without its key, to change one unnoticed, or to forge a signature. These smaller problems are known, and remain for the reasons given:
+
+| Problem | Who can use it | What to do |
 | --- | --- | --- |
-| Keys, by default | HPKE with ML-KEM-768 and X25519 | Both have to be broken. ML-KEM is the NIST standard FIPS 203 |
-| Keys, as an option | RSA-OAEP, SHA-256, 4096 bits | For systems that need RSA. It is not safe from quantum computers. Keys of 2048 bits and up still work |
-| Content | AES-256-GCM, in chunks of 64 KiB | Each chunk is checked before any of it is used, and none can be moved, repeated or left out |
-| Integrity | HMAC-SHA256 of the header, and SHA-256 of the content | A wrong key or name is noticed at once, and the checksum can be compared by people |
-| Signatures, if you want them | Ed25519 and ML-DSA-65 | Both have to be forged. ML-DSA is the NIST standard FIPS 204 |
-| Passphrases | Argon2id, 256 MiB, 3 passes | Each guess is slow, and needs a lot of memory |
-| Random numbers | The operating system | |
+| The original name in a file from `gocrypt` is not tied to its content, so it can be replaced | Someone who can change the file, and has your public key and the name of the file | A note is shown. Choose the name with `--as`, and encrypt the file again |
+| Passphrases of keys from `gokeygen` are quick to guess: thousands of times faster than now | Someone who has the key file | A warning is shown. Run `key passphrase`, and delete old copies |
+| The holder of the last sheet can choose a different key as the result, if they see the other sheets first | A dishonest holder of a sheet | Compare the checksum from `key split` with the one from `key join` |
+| A protected key file can be made to contain two keys, with a passphrase for each | Whoever made the key file, who has to know both | This does not affect keys that you made |
+| A signed file can be sent again later, and still looks right | Anyone who has the file | Put a date in the content if this matters |
+| The security of a private key without a passphrase is that of its file | Anyone who can read or replace the file | Use a passphrase, or keep the key in a password manager |
 
-All of the cryptography is from Go's standard library, except Argon2id, which is from the Go team's `golang.org/x/crypto`. None of it is written here.
+Problems that were found and fixed are in the [changelog](../CHANGELOG.md). To report another, see the [security policy](../SECURITY.md).
 
-### Repeated content
+## Attacks and defences
 
-Encrypting the same content twice, with the same key and name, gives two different files. Each has a new random secret and salt, so nobody can encrypt a guess with your public key and compare the result with a file. Only the size can be compared.
+| Attack | Defence | Tested |
+| --- | --- | --- |
+| Change or cut an encrypted file | Header check, chunk tags, checksum | Every byte is changed, and the file is cut at every length |
+| Move, repeat or remove chunks, or take them from another file | Numbered chunks, a mark on the last, one key per file | Yes |
+| Swap or replace parts of a split file | The manifest has the checksum of every part | Yes |
+| Use the wrong key, or rename the file | Both are part of the key derivation | Yes |
+| Forge one of the two signatures | Both have to be right | Yes |
+| Send a signed file on to somebody else, as if the signer had | The signature is for one receiver, one name and one file name | Yes |
+| Put a signed file into a false manifest, to give it another name | Parts of a manifest have a binding that no file name can have | Yes |
+| Get unchecked content into another program, with `--stdout` | Signed content is held back until the signature is right | Yes |
+| Choose a file name that writes to another directory, or replaces a key | Such names are refused, and keys are never replaced | Yes |
+| Choose a file name that a later command takes for an option, such as `--key=x.txt` | Names that start with a dash are refused. A command stops if a file has the name of an option, or if an option is given twice | Yes |
+| Put control characters into a name or the content, to mislead in a terminal or change the clipboard | They are refused in file names, and shown as text in a terminal | Yes |
+| Put an unencrypted file from `gocrypt` in the place of an encrypted one | It is refused without `--unencrypted` | Yes |
+| Make a small file that expands to fill the disk | A limit of 10 GB, which `--max-size` changes | Yes |
+| Put a false key beside your files | The key folder is searched first, a missing name is not taken from another directory, and keys that other users can change are not used | Yes |
+| Make a key file that takes all memory | Limits on the Argon2id settings | Yes |
+| Damage QR codes | A checksum on every code and on the whole | Yes |
+| Make QR codes or a manifest that use all memory or create thousands of files | Limits on their number | Yes |
 
-### Changed chunks
-
-The number of each chunk, and whether it is the last, are part of its encryption, and every file has its own key. A chunk that was changed, moved, repeated, left out or taken from another file is refused. The SHA-256 checksum at the end covers all of the content.
-
-Someone who can decrypt a file has its content, and can encrypt a changed copy as a new file. Only a [signature](#signatures) shows that the sender did not make that copy.
-
-### Names
-
-A random name has 128 random bits. It is a second secret only if an attacker does not have it, and a file normally carries its own name. So rename the file, and send the name another way. The ordinary name of a file adds little, because it can be guessed.
-
-For a split file with a manifest, the secret is inside the manifest. Send that one another way.
-
-### Signatures
+## Signatures
 
 A signature is optional. Without one, nothing in a file says who made it.
 
-With `encrypt --sign`, the signature and the fingerprint of the signer are inside the encryption. They can be read only by decrypting the file, so someone who has the file but not the private key cannot see who signed it. It is about 3.4 KB longer, or 4.6 KB as text, which is a hint to anyone who knows the size of the content.
+With `encrypt --sign`, the signature is inside the encryption, so that only the receiver can see who signed. It adds about 3.4 KB, or 4.6 KB as text, which is a hint to anyone who knows the size of the content.
 
-`decrypt --signer` writes nothing unless that person signed this content, with this file name and encrypted name, for your key. So nobody can take a signed file that they received, and send it on to you as if the signer had. It does not stop someone from sending you the same signed file again later, so put a date in the content if that matters.
+`decrypt --signer` writes nothing unless that person signed this content, with this file name and encrypted name, for your key.
+
+Without `--signer`, a signature from someone in your key folder is checked, and a wrong one is refused. A file from someone else, or one that is not signed, is still decrypted, and the output says so. Use `--signer` when it matters who sent the file.
 
 Before you sign, know that:
 
-- **It cannot be taken back.** Anyone who decrypts the file can prove to others that you signed it. If you may want to deny it later, do not sign. Compare the checksum instead.
-- **It connects your files.** Everyone who decrypts files with the same signer's fingerprint can see that they are from the same person. Use another signing key for each role that should stay separate.
+- **It cannot be taken back.** Anyone who decrypts the file can prove to others that you signed it. If you may want to deny it later, compare checksums instead.
+- **It connects your files.** Everyone who decrypts files with the same signer can see that they are from the same person. Use another signing key for each role that should stay separate.
 
-Without `--signer`, `decrypt` says which fingerprint a signed file has in it, and that it was not checked. Anyone could have written that. Get the public signing key from its owner, and compare its fingerprint, or `--signer` proves nothing.
+## Keys
 
-### Files
+### Private keys
 
-- A decrypted name is from the sender, so it is refused if it has a directory or invisible characters in it, or starts with a dot. Choose your own with `--as`. gocrypt did not check this, so a sender could write to any directory.
-- Decrypting never replaces your private key or the encrypted files, even with `--force`. It can replace others, so do not use that for files from somebody you do not trust.
-- New files are readable by you only. On Windows, they have the permissions of their directory.
-- A file gets its name only once it is complete and correct. If several belong together and one fails, none is left, and files that were replaced come back.
-- A compressed file can expand to 10 GB at most, unless you allow more.
-- The program tells the system not to write its memory to a file if it crashes, except on Windows, where that is not usual. Go can move memory, so it is not possible to be sure that a key is erased while the program runs.
+A passphrase protects a private key if its file is copied. It has no effect once the key is in use on a computer that an attacker controls.
 
-### Old files
+A key in an environment variable can be read by other programs that run as you, while cryptically runs. The same is true for a key file without a passphrase.
 
-cryptically reads what gocrypt made, and does not write it. That format is weaker: its random names have only 48 bits, and it can hold a file that is not encrypted. If you give a key, such a file is refused, because it could have replaced an encrypted one. Encrypt old files again when you can.
+### The key folder
 
-## The key folder
+- A name is looked up in the key folder first. A file in the current directory is used only if its name ends in `.pem` or `.key`, or if it is written as `./name`.
+- Stored keys are not used if the permissions let other users change them or the folder. Access control lists, which macOS and some Linux systems can add, are not checked.
+- No command replaces a stored key, and `key remove` needs `--force` for a private key.
+- Adding a public key does not prove whose it is. Compare its fingerprint with the owner first.
+- Nothing is signed without `--sign`.
 
-- A name is looked up in the key folder before the current directory, so a file that somebody puts beside your files cannot take the place of a stored key.
-- Stored keys are not used if other users can change them or the folder.
-- `key add` and `keygen` never replace a key, and `decrypt` never writes over one in the folder. `key remove` needs `--force` for a private key.
-- Adding a public key does not show whose it is. Compare its fingerprint with the owner first.
-- Signing always needs `--sign`. A stored key, or a key in a variable, never signs anything by itself.
-- A key in an environment variable can be read by other programs that run as you, while cryptically runs. The same is true for a key file without a passphrase.
+### Private keys on paper
 
-## Is this copy the real one?
+`key split` divides a key so that fewer sheets than needed reveal nothing about it. This does not depend on the difficulty of a calculation, so faster computers do not change it. Each sheet shows how large the key file is, the number of the sheet, how many there are and how many are needed.
+
+- Enough holders together have the key file. A passphrase keeps them from using it.
+- Printers, print queues and phones can keep copies of what they print or scan.
+- The image files are as sensitive as the sheets. Delete them after printing.
+
+### Random file names
+
+A random name contains 128 random bits, and is needed to decrypt the file. It is a second secret only if an attacker does not have it, and a file normally carries its own name. To benefit from it, rename the file and send the name by another route.
+
+For a split file with a manifest, that secret is inside the manifest. Send the manifest by another route.
+
+### Files that it creates
+
+New files can be read only by you, except public keys, which are not secret. On Windows, they have the permissions of their directory. On macOS, a directory with an access control list can give others access to new files. The program tells the system not to save its memory if it crashes, except on Windows.
+
+## How it is tested
+
+| Question | How it is answered |
+| --- | --- |
+| Can what it encrypts be decrypted? | Files of many sizes, around every boundary between chunks, are encrypted and decrypted with every option, and compared |
+| Does it do what this documentation says? | A separate program, written from the [file format](format.md) in Python with OpenSSL, decrypts 164 files of every kind. It has no code from this project (`make independent`) |
+| Will files still open after an update? | Sample files from the first version of the format are decrypted in every test run |
+| Is every change noticed? | Each byte of a file is changed in turn, and the file is cut at every length |
+| Can a damaged or hostile file crash it? | Fuzzing feeds random changes to the readers of files, keys, QR codes, sheets and images |
+| Is a split key right? | Every combination of up to 6 sheets is tried. Sheets from a separate program are joined, and the values on a sheet are checked to be even |
+| Does the documentation work? | Every option is compared with the commands guide |
+| Is a dependency vulnerable? | Known vulnerabilities are looked up on every change, and every week |
+
+`make check` runs all of this. Tests cover more than 95% of the code, and a change that lowers this fails.
+
+Tests cannot prove that there is no mistake. They show that the program does what is described here, and that the attacks above fail.
+
+## Check that your own files can be decrypted
+
+Encrypting needs only the public key, so the program cannot test the result by itself. Before you delete an original, decrypt the file and compare the checksum with the one that `encrypt` printed:
+
+```bash
+cryptically decrypt --key me_private.pem --stdout notes.txt.encoded > /dev/null
+```
+
+Both commands print a line that starts with `sha256`. If the values are the same, the content is identical.
+
+Do this with the copy of the private key that you will rely on later, such as the one in a password manager or on paper. Keep at least two copies of the key.
+
+## Check that the program is genuine
 
 `cryptically version` prints the version, the commit and the checksum of the program that is running.
 
-A copy from a **public release** checks itself the first time it runs, against the checksums on GitHub, and stops if they differ. It sends nothing except the request for that list, and does not ask again for the same copy. On a computer without a connection, give it the list: `cryptically verify SHA256SUMS`.
+A copy from a **public release** checks itself the first time it runs, against the checksums on GitHub, and stops if they differ. Only `version`, `verify` and `help` work before that. It sends nothing except the request for that list, and remembers the result. On a computer without a connection, give it the list: `cryptically verify SHA256SUMS`.
 
 A release from a private repository does not check itself, because it could not download the list. Use `cryptically verify SHA256SUMS` with the file from the release.
 
-This finds a damaged or mixed-up download, and a program that was changed by something that does not know about the check. It cannot find a program that was rewritten to skip the check. For that, use another tool that you trust, before you run the program:
+This finds a damaged or mixed-up download. It cannot find a program that was rewritten to skip the check. For that, use another tool that you trust, before you run the program:
 
 ```bash
-gh attestation verify cryptically-darwin-arm64 --repo nehemming/cryptically
+gh attestation verify cryptically-darwin-arm64 --repo nehemming/cryptically \
+  --signer-workflow nehemming/cryptically/.github/workflows/release.yml --source-ref refs/tags/v1.0.0
 ```
 
-This proves that the release workflow of this repository made the file. It works for public releases only.
-
-## How it is built
-
-- Four modules are built in, and `make deps-check` fails if there is another.
-- GitHub Actions are pinned to a commit, and can read the repository only. Only the release job can write.
-- Every change is tested on Linux and Windows, fuzzed, and scanned for known vulnerabilities. The scan also runs every week.
-
-To report a problem, see the [security policy](../SECURITY.md).
+Use the version that you downloaded in place of `v1.0.0`. This proves that the release workflow of this repository made the file from that version. It works for public releases only.

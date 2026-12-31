@@ -74,7 +74,7 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	flags := newFlags("cryptically")
 	version := flags.bool("version", "", "print the version")
 
-	args, _, err := readOptions(flags.FlagSet, args)
+	args, _, err := readOptions(flags.FlagSet, args, map[flag.Value]bool{})
 	if errors.Is(err, flag.ErrHelp) {
 		a.print(usage())
 

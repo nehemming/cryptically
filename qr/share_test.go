@@ -60,6 +60,7 @@ func TestShares(t *testing.T) {
 		"only a piece": {joined(sheets[0][1:]), qr.ErrMissing},
 		"split again":  {joined(sheets[0], sheets[1], again[2]), qr.ErrSheets},
 		"a file":       {joined(sheets[0], sheets[1], sheets[2], file), qr.ErrMixed},
+		"only a file":  {joined(file), qr.ErrNotShare},
 	} {
 		if got, err := qr.JoinShares(test.text); got != nil || !errors.Is(err, test.want) {
 			t.Errorf("%s: got %q, %v", name, got, err)

@@ -4,7 +4,7 @@
 
 1. Create a branch from `main`.
 2. Make the change, with tests. Bug fixes need a test that fails without the fix.
-3. Run `make check`. It runs everything CI runs. `make test` is enough while you work.
+3. Run `make check`. It runs everything CI runs, and needs Docker for one of the checks. `make test` is enough while you work.
 4. Open a pull request.
 
 ## Layout

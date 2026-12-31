@@ -11,6 +11,13 @@ import (
 
 const advice = "it must be yours; then use chmod go-w"
 
+// foreign reports whether another user than this one and root owns a file.
+func foreign(info fs.FileInfo) bool {
+	owner, known := info.Sys().(*syscall.Stat_t)
+
+	return !known || (owner.Uid != 0 && int(owner.Uid) != os.Getuid())
+}
+
 // changeable reports whether users other than this one and root can change an open file or
 // directory. It does not look at access control lists.
 func changeable(file *os.File) (bool, error) {
@@ -19,8 +26,7 @@ func changeable(file *os.File) (bool, error) {
 		return false, fmt.Errorf("stat: %w", err)
 	}
 
-	owner, known := info.Sys().(*syscall.Stat_t)
-	if !known || (owner.Uid != 0 && int(owner.Uid) != os.Getuid()) {
+	if foreign(info) {
 		return true, nil
 	}
 

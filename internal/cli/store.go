@@ -108,7 +108,8 @@ func checkKeyName(name string) error {
 func isPath(name string) bool { return strings.ContainsAny(name, `/\:`) }
 
 // find returns the path of a key, from what the user gave for it. A name in the key folder comes before
-// a file in the current directory, where somebody else could have put one with this name.
+// a file in the current directory, where somebody else could have put one with this name. Such a file is
+// used only if what the user gave looks like one.
 func (s store) find(given, infix, suffix string) (string, error) {
 	if given == "" || given == "-" || isPath(given) {
 		return given, nil
@@ -117,10 +118,17 @@ func (s store) find(given, infix, suffix string) (string, error) {
 	path := s.path(strings.TrimSuffix(given, infix)+infix, suffix)
 	if _, err := os.Stat(path); err == nil {
 		return path, s.check(path)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("key folder: %w", err)
 	}
 
 	if _, err := os.Stat(given); errors.Is(err, fs.ErrNotExist) {
 		return "", fmt.Errorf("%w: %s is not a file, and the key folder has no %s", errNoStored, given, filepath.Base(path))
+	}
+
+	// This was meant as the name of a stored key. A file with that name can be from somebody else.
+	if extension := strings.ToLower(filepath.Ext(given)); extension != ".pem" && extension != ".key" {
+		return "", fmt.Errorf("%w: the key folder has no %s (to use the file, write .%c%s)", errNoStored, filepath.Base(path), filepath.Separator, given)
 	}
 
 	return given, nil
@@ -265,17 +273,18 @@ func (r *keyring) read(ctx context.Context, path string, passphrase []byte) (*cr
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 
+	r.app.warnWeak(path, data)
+
 	return key, nil
 }
 
 // decrypt tries each key until one fits, and returns its name. A key that does not fit fails before
 // anything is written.
 func (r *keyring) decrypt(ctx context.Context, file string, options cryptically.DecryptOptions) (cryptically.Decrypted, string, error) {
-	// This opens what gocrypt made without a key.
-	result, err := decryptFile(ctx, file, nil, options)
-	if !errors.Is(err, cryptically.ErrKey) {
-		return result, "", err
-	}
+	var (
+		result cryptically.Decrypted
+		err    error
+	)
 
 	if len(r.open)+len(r.locked) == 0 {
 		return result, "", fmt.Errorf("%w: %w, because the key folder has no private key to use", ErrUsage, errNoKey)

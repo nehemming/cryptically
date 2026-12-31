@@ -76,7 +76,7 @@ func TestSheetProblems(t *testing.T) {
 		{1, "cannot be used together", "split -s 3 -n 1 me"},
 		{1, "cannot be used together", "split -s 3 -n 4 me"},
 		{1, "not a private key", "split -s 3 me_public.pem"},
-		{1, "not a private key", "split -s 3 text"},
+		{1, "not a private key", "split -s 3 ./text"},
 		{1, "nobody", "split -s 3 nobody"},
 		{1, "none", "split -s 3 -o none me"},
 		{2, "--output is needed", "join key-*.png"},

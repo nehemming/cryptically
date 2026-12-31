@@ -59,10 +59,15 @@ func checkFileName(name string) error {
 
 // CheckReceivedName reports a name that is not safe to use for a new file, when somebody else chose it.
 // It is stricter than what [EncryptFile] allows. A file whose name starts with a dot is not shown, and a
-// shell or another program can run it.
+// shell or another program can run it. One that starts with a dash can become an option of a command.
 func CheckReceivedName(name string) error {
 	if strings.HasPrefix(name, ".") {
 		return fmt.Errorf("%w: %q: it starts with a dot", ErrFileName, name)
+	}
+
+	// A pattern such as *.txt would give it to a program, which would take it as an option.
+	if strings.HasPrefix(name, "-") {
+		return fmt.Errorf("%w: %q: it starts with a dash", ErrFileName, name)
 	}
 
 	return checkFileName(name)
@@ -73,6 +78,11 @@ func CheckReceivedName(name string) error {
 // allowed, because some languages and emoji need them.
 func isHidden(r rune) bool {
 	const nonJoiner, joiner = '\u200c', '\u200d'
+
+	// These are letters or symbols by their type, and nothing is drawn for them.
+	if strings.ContainsRune("\u034f\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0", r) {
+		return true
+	}
 
 	return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' || unicode.Is(unicode.Cf, r) && r != nonJoiner && r != joiner
 }

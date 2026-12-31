@@ -36,7 +36,7 @@ func Terminal(ctx context.Context, prompt string) ([]byte, error) {
 		return nil, errNoTerminal
 	}
 
-	_, _ = fmt.Fprint(os.Stderr, prompt)
+	_, _ = fmt.Fprint(os.Stderr, printable(oneLine(prompt)))
 	defer func() { _, _ = fmt.Fprintln(os.Stderr) }()
 
 	passphrase, err := interrupt.Wait(ctx, func() ([]byte, error) { return term.ReadPassword(input) })
@@ -231,17 +231,23 @@ func openKey[Key any](
 		defer clear(passphrase)
 
 		key, err = parse(data, passphrase)
-
-		if err == nil && bytes.Contains(data, []byte("\nProc-Type:")) {
-			a.warn("warning: gokeygen made " + oneLine(path) + ", and its passphrase is quick to guess (use: cryptically key passphrase)")
-		}
 	}
 
 	if err != nil {
 		return none, fmt.Errorf("%s: %w", path, err)
 	}
 
+	a.warnWeak(path, data)
+
 	return key, nil
+}
+
+// warnWeak warns about the protection that gokeygen gave keys. It is so fast that many passphrases can
+// be tried.
+func (a *App) warnWeak(path string, data []byte) {
+	if bytes.Contains(data, []byte("\nProc-Type:")) {
+		a.warn("warning: gokeygen made " + oneLine(path) + ", and its passphrase is quick to guess (use: cryptically key passphrase)")
+	}
 }
 
 // warnReadable warns about a private key that other users can read.

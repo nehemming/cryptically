@@ -125,14 +125,8 @@ func join(text string) (kind string, data []byte, err error) {
 		return "", nil, err
 	}
 
-	for _, next := range found {
-		if next.kind == kindShare {
-			return "", nil, ErrShare
-		}
-	}
-
-	if len(found) > 1 {
-		return "", nil, ErrMixed
+	if found[0].kind == kindShare {
+		return "", nil, ErrShare
 	}
 
 	data, err = found[0].join()
@@ -143,7 +137,8 @@ func join(text string) (kind string, data []byte, err error) {
 // series is the codes that belong together.
 type series struct {
 	kind, id string
-	parts    [][]byte
+	total    int
+	parts    map[int][]byte // by number, so that a false total takes no memory
 }
 
 // collect returns every series that the text has codes of, and at least one.
@@ -161,16 +156,21 @@ func collect(text string) ([]*series, error) {
 
 		at := slices.IndexFunc(all, func(s *series) bool { return s.kind == kind && s.id == id })
 		if at < 0 {
+			// Only the sheets of a key can be several series.
+			if len(all) > 0 && (kind != kindShare || all[0].kind != kindShare) || len(all) == MaxShares {
+				return nil, ErrMixed
+			}
+
 			at = len(all)
-			all = append(all, &series{kind: kind, id: id, parts: make([][]byte, total)})
+			all = append(all, &series{kind: kind, id: id, total: total, parts: map[int][]byte{}})
 		}
 
 		slice, err := encoding.DecodeString(found[6])
-		if err != nil || total != len(all[at].parts) || number < 1 || number > total {
+		if err != nil || total != all[at].total || number < 1 || number > total {
 			return nil, ErrDamaged
 		}
 
-		all[at].parts[number-1] = slice
+		all[at].parts[number] = slice
 	}
 
 	if len(all) == 0 {
@@ -181,19 +181,24 @@ func collect(text string) ([]*series, error) {
 }
 
 func (s *series) join() ([]byte, error) {
-	var missing []string
+	var (
+		missing []string
+		data    []byte
+	)
 
-	for i, part := range s.parts {
-		if part == nil {
-			missing = append(missing, strconv.Itoa(i+1))
+	for number := 1; number <= s.total; number++ {
+		part, found := s.parts[number]
+		if !found {
+			missing = append(missing, strconv.Itoa(number))
 		}
+
+		data = append(data, part...)
 	}
 
 	if len(missing) > 0 {
-		return nil, fmt.Errorf("%w: %s of %d", ErrMissing, strings.Join(missing, ", "), len(s.parts))
+		return nil, fmt.Errorf("%w: %s of %d", ErrMissing, strings.Join(missing, ", "), s.total)
 	}
 
-	data := slices.Concat(s.parts...)
 	if identity(data) != s.id {
 		return nil, ErrDamaged
 	}

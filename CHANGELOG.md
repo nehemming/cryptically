@@ -26,6 +26,20 @@ One program, `cryptically`, replaces `gocrypt` and `gokeygen`, and the package `
 - `version` and `verify`. A copy from a public release checks itself.
 - Ctrl-C stops everything, and leaves no unfinished files.
 
+### Security
+
+These problems were found in reviews before the first release, and fixed:
+
+- A received file whose name looked like an option, such as `--key=x.txt`, could change a later command that used a pattern. Such names are refused, and an option cannot be given twice.
+- A signed file could be listed in a false manifest, and then had another name with a signature that looked right. The parts of a manifest now have a binding of their own.
+- `decrypt --stdout` wrote content before it had refused a wrong signature of a known signer.
+- A key name that was not in the key folder could match a file in the current directory.
+- A link in a key folder that other users could change was accepted.
+- A file that gocrypt made without a key was accepted if no key was named. It now needs `--unencrypted`.
+- Content and file names could send control characters to a terminal.
+- A small text file could make `qr join` use a large amount of memory.
+- With `--force`, one file could replace another from the same command.
+
 ### Changed
 
 - Files have a new format. Those that gocrypt made can still be read, and so can keys from gokeygen.

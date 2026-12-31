@@ -46,6 +46,18 @@ func TestRead(t *testing.T) {
 		})
 	}
 
+	// A link in a directory that others can change is no better than a file there.
+	{
+		target, open := filepath.Join(t.TempDir(), "target"), t.TempDir()
+		if err := errors.Join(os.WriteFile(target, []byte("x"), 0o600), os.Symlink(target, filepath.Join(open, "link")), os.Chmod(open, 0o777)); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := privatefile.Read(filepath.Join(open, "link")); !errors.Is(err, privatefile.ErrPermissions) {
+			t.Errorf("link: got %v", err)
+		}
+	}
+
 	if _, err := privatefile.Read(t.TempDir()); err == nil {
 		t.Error("a directory is not a file")
 	}

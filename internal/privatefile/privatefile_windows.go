@@ -20,6 +20,10 @@ const fileDeleteChild = 0x40
 // trustedInstaller is the account that owns the files of Windows itself.
 const trustedInstaller = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
 
+// foreign does nothing here. Making a link needs special rights on Windows, and the check of the
+// directory covers who can put one there.
+func foreign(os.FileInfo) bool { return false }
+
 // changeable reports whether users other than this one and administrators can change an open
 // file or directory.
 func changeable(file *os.File) (bool, error) {

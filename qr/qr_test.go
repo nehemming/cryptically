@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"io"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -166,6 +167,40 @@ func TestPictureCannotBeWritten(t *testing.T) {
 	}
 }
 
+// TestFalseTotals has many codes that each say they are one of 999. This must not take memory for all.
+func TestFalseTotals(t *testing.T) {
+	var files, keys strings.Builder
+
+	for i := range 20000 {
+		id := encodingForTest.EncodeToString([]byte(fmt.Sprintf("%016d", i)))
+		files.WriteString(crafted(id, 1, 999, "ME"))
+
+		body := fmt.Sprintf("CRYPTK1:%s:1:999:ME:", id)
+		sum := sha256.Sum256([]byte(body))
+		keys.WriteString(body + encodingForTest.EncodeToString(sum[:5]))
+	}
+
+	var before, after runtime.MemStats
+
+	runtime.ReadMemStats(&before)
+
+	if _, err := qr.Join(files.String()); !errors.Is(err, qr.ErrMixed) {
+		t.Errorf("files: got %v", err)
+	}
+
+	if _, err := qr.JoinShares(keys.String()); !errors.Is(err, qr.ErrMixed) {
+		t.Errorf("keys: got %v", err)
+	}
+
+	runtime.ReadMemStats(&after)
+
+	if used := after.TotalAlloc - before.TotalAlloc; used > 100<<20 {
+		t.Errorf("it used %d MB", used>>20)
+	}
+}
+
+var encodingForTest = base32.StdEncoding.WithPadding(base32.NoPadding)
+
 func TestSet(t *testing.T) {
 	manifest, _ := split(t, 700)
 	one, _ := split(t, 1300)
@@ -221,6 +256,8 @@ func TestCraftedSets(t *testing.T) {
 		"long name":      "\x00\x01\x00\x00\x00\x01m\xff\xffa",
 		"large part":     "\x00\x01\x00\x00\x00\x01m\x00\x01a\xff\xff\xff\xffb",
 		"more parts":     "\xff\xff\x00\x00\x00\x01m\x00\x01a\x00\x00\x00\x01b",
+		"empty part":     "\x00\x01\x00\x00\x00\x01m\x00\x01a\x00\x00\x00\x00",
+		"too many":       "\x03\xe9\x00\x00\x00\x01m" + strings.Repeat("\x00\x01a\x00\x00\x00\x01b", 50),
 		"more data":      "\x00\x01\x00\x00\x00\x01m\x00\x01a\x00\x00\x00\x01bc",
 	} {
 		sum := sha256.Sum256([]byte(data))

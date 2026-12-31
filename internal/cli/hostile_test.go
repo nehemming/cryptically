@@ -1,0 +1,110 @@
+package cli_test
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"github.com/nehemming/cryptically"
+)
+
+// TestNamesThatAreOptions has files that somebody else named after an option, for a pattern to match.
+func TestNamesThatAreOptions(t *testing.T) {
+	p := start(t)
+	p.run(0, "keygen", "me")
+	p.run(0, "keygen", "mallory")
+	p.write("notes.txt", "secret")
+	p.write("x.txt", p.read("mallory_public.pem"))
+	p.write("--key=x.txt", "")
+
+	// The shell puts the names in the place of *.txt.
+	p.run(2, "encrypt", "--key", "me_public.pem", "--key=x.txt", "notes.txt", "x.txt")
+	p.wantError("a file has this name")
+	p.run(0, "encrypt", "--key", "me_public.pem", "./--key=x.txt", "./notes.txt", "./x.txt")
+	p.run(0, "decrypt", "-c", "--key", "me_private.pem", "./notes.txt.encoded")
+
+	// It cannot be given twice either, in any form.
+	for _, args := range [][]string{{"--key", "mallory_public.pem"}, {"-kmallory_public.pem"}, {"--key=mallory_public.pem"}} {
+		p.run(2, append([]string{"encrypt", "-f", "-k", "me_public.pem", "notes.txt"}, args...)...)
+		p.wantError("only once")
+	}
+
+	// Decrypting does not make such a file.
+	p.run(1, "decrypt", "--key", "me_private.pem", "-o", t.TempDir(), "./--key=x.txt.encoded")
+	p.wantError("starts with a dash")
+	p.run(0, "decrypt", "--key", "me_private.pem", "-o", t.TempDir(), "--as", "x", "./--key=x.txt.encoded")
+}
+
+// TestMissingKeyIsNotAFile has a file in the current directory with the name of a key that is not stored.
+func TestMissingKeyIsNotAFile(t *testing.T) {
+	p := start(t)
+	p.run(0, "keygen", "--store", "me")
+	p.run(0, "keygen", "mallory")
+	p.run(0, "keygen", "--signing", "mallory")
+	p.write("notes", "secret")
+	p.write("anna", p.read("mallory_public.pem"))
+	p.write("bob", p.read("mallory_signing_public.pem"))
+
+	p.run(1, "encrypt", "-k", "anna", "notes")
+	p.wantError("to use the file, write ./anna")
+	p.run(0, "encrypt", "-k", "me", "--sign", "mallory_signing_private.pem", "notes")
+	p.run(1, "decrypt", "--signer", "bob", "-o", t.TempDir(), "notes.encoded")
+	p.run(0, "decrypt", "--signer", "./bob", "-o", t.TempDir(), "notes.encoded")
+
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		return
+	}
+
+	// A folder that cannot be read is not an empty one.
+	folder := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "cryptically", "keys")
+	if err := os.Chmod(folder, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = os.Chmod(folder, 0o700) }()
+
+	p.run(1, "encrypt", "-f", "-k", "me_public.pem", "notes")
+	p.wantError("permission denied")
+}
+
+// TestOneFileDoesNotReplaceAnother has files with the same name, from different directories.
+func TestOneFileDoesNotReplaceAnother(t *testing.T) {
+	p := start(t)
+	p.run(0, "keygen", "me")
+
+	for _, directory := range []string{"a", "b", "out"} {
+		if err := os.Mkdir(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+
+		p.write(filepath.Join(directory, "pay.txt"), directory)
+	}
+
+	one, two := filepath.Join("a", "pay.txt"), filepath.Join("b", "pay.txt")
+	p.run(2, "encrypt", "-f", "-k", "me_public.pem", "-o", "out", one, two)
+	p.wantError("the same name")
+	p.run(0, "encrypt", "-r", "-k", "me_public.pem", "-o", t.TempDir(), one, two)
+	p.run(0, "encrypt", "-k", "me_public.pem", "-o", "a", one)
+	p.run(0, "encrypt", "-k", "me_public.pem", "-o", "b", two)
+	p.run(1, "decrypt", "-f", "-k", "me_private.pem", "-o", "out", one+".encoded", two+".encoded")
+
+	if got := p.read(filepath.Join("out", "pay.txt")); got != "a" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestReceivedNames(t *testing.T) {
+	for _, name := range []string{"-rf", "--key=x", ".bashrc", "a\u3164b", "a\u2800b", "a\u202eb", "a\x1bb", "../a", "a/b", ""} {
+		if err := cryptically.CheckReceivedName(name); err == nil {
+			t.Errorf("%q was accepted", name)
+		}
+	}
+
+	// A screenshot on a Mac has a narrow space in its name.
+	for _, name := range []string{"a-b", "Screenshot at 9.41.00\u202fAM.png", "héllo.txt", "日本語.txt"} {
+		if err := cryptically.CheckReceivedName(name); err != nil {
+			t.Errorf("%q: %v", name, err)
+		}
+	}
+}

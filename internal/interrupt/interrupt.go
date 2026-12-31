@@ -25,7 +25,7 @@ func Context(parent context.Context) (ctx context.Context, stop func()) {
 	ctx, cancel := context.WithCancelCause(parent)
 	received := make(chan os.Signal, 1)
 
-	if signals := Signals(syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP); len(signals) > 0 {
+	if signals := Signals(syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT); len(signals) > 0 {
 		signal.Notify(received, signals...)
 	}
 

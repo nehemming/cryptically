@@ -136,6 +136,7 @@ func TestCraftedManifests(t *testing.T) {
 		"too many":          {manifest{Version: 1, Parts: make([]manifestPart, maxParts+1)}, ErrFormat},
 		"another directory": {manifest{Version: 1, Parts: []manifestPart{{Name: "../../etc/passwd"}}}, ErrFileName},
 		"twice":             {manifest{Version: 1, Parts: []manifestPart{{Name: "a"}, {Name: "a"}}}, ErrFormat},
+		"twice, other case": {manifest{Version: 1, Parts: []manifestPart{{Name: "a"}, {Name: "A"}}}, ErrFormat},
 		"missing":           {manifest{Version: 1, Parts: []manifestPart{{Name: "a"}}}, ErrMissingPart},
 		"not a part":        {manifest{Version: 1, Parts: []manifestPart{{Name: "m.encoded"}}}, ErrDamaged},
 	} {

@@ -230,11 +230,13 @@ me_private.pem
   made      sheets/key-234urdgh-sheet-3.png
   made      sheets/key-234urdgh-sheet-4.png
   made      sheets/key-234urdgh-sheet-5.png
+sha256 of the key file: 6b1f0c5f3a4de2917c08b5e9d6a2f4137e8b9c0d1a2f3e4b5c6d7e8f90a1b2c3
+Write this down, away from the sheets, to compare it after the key is rebuilt.
 Any 3 of the 5 sheets rebuild the private key. Fewer cannot.
 The rebuilt key still needs its passphrase, which is not on the sheets.
 ```
 
-Two sheets can be lost here, and the key can still be rebuilt. Someone who has two sheets learns nothing about the key. Without `--needed`, every sheet is required, and losing one loses the key.
+Two sheets can be lost here, and the key can still be rebuilt. Someone who has two sheets learns nothing about the key except its size. Without `--needed`, every sheet is required, and losing one loses the key.
 
 Use a key with a passphrase, so that the holders of the sheets cannot use the key without it. The passphrase is not on the sheets, so make sure that it is not lost either.
 
@@ -250,7 +252,7 @@ cryptically key join --output rebuilt_private.pem sheets/*.png
 
 From paper, scan each code with a QR code reader, and save the text in files, such as `sheets/one.txt`. Then give those files to `key join` instead. Scan them on a device that you trust, since it sees the sheets.
 
-The rebuilt file is identical to the original. Test this before you delete the original:
+The command prints the checksum of the rebuilt file. If it is the same as the one that `key split` printed, the file is identical to the original. If it is different, do not use the key: somebody brought a sheet that does not belong. To compare the files themselves, before you delete the original:
 
 ```bash
 cmp me_private.pem rebuilt_private.pem && echo identical
@@ -309,7 +311,7 @@ The file gets its original name back, inside the directory `received`. To find o
 To protect a set of documents in one go, list them or use a wildcard:
 
 ```bash
-cryptically encrypt --key me_public.pem --output encrypted *.txt
+cryptically encrypt --key me_public.pem --output encrypted ./*.txt
 ```
 
 Each file is encrypted separately, and the results go into the directory `encrypted`. A wildcard also decrypts them all:
@@ -458,7 +460,7 @@ There is no manifest in this case.
 
 ## Split a file into parts with random names
 
-Numbered parts show that they belong together. When you send the parts by different routes, or store them in different places, random names hide that:
+Numbered parts show that they belong together. When you send the parts by different routes, or store them in different places, random names hide which file they belong to:
 
 ```bash
 cryptically encrypt --key me_public.pem --split 10M --random --output parts video.mp4
@@ -700,11 +702,16 @@ Encrypt the result again to move it to the current format, which offers stronger
 cryptically encrypt --key me_public.pem report.txt
 ```
 
+Very old files can be unencrypted, because `gocrypt` allowed that. They are refused, since anyone could have written them. If you trust where the file has been, read it with `--unencrypted` in place of `--key`.
+
 ## Error messages
 
 | Message | What to do |
 | --- | --- |
 | `no key in the key folder fits this file` | Give the right key with `--key`. If the file was renamed, add `--name` |
+| `this could be an option or a file` | Write `./` before patterns, such as `./*.txt`, and look at the file that the message names. Somebody could have chosen that name to change what the command does |
+| `the key folder has no` | Check the name with `key list`. To use a file instead, write `./` before its name |
+| `gocrypt made it without a key` | Anyone could have written the file. If you trust it, use `--unencrypted` |
 | `other users can change this file` | Run `chmod go-w` on the key folder and the files in it, and check the keys with `key list` |
 | `this is not the right key, or the file was renamed or changed` | Check that the private key matches the public key used to encrypt. If the file was renamed, add `--name` |
 | `this is one part of a split file, so decrypt its manifest instead` | Give the name of the manifest, or name all of the files |

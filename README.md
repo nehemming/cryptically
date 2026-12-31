@@ -276,7 +276,7 @@ cryptically replaces `gocrypt` and `gokeygen`, the two programs that this reposi
 Two features have been removed:
 
 - `-P`, which took the passphrase as part of the command, where other programs could see it and the shell kept it in its history. Use `--passphrase-file FILE` or the environment variable `CRYPTICALLY_PASSPHRASE` instead.
-- `encode` without a key, which left the content unencrypted. To read a file made that way, run `cryptically decrypt` without `--key`.
+- `encode` without a key, which left the content unencrypted. To read a file made that way, run `cryptically decrypt --unencrypted`.
 
 Private keys from `gokeygen` are protected with 3DES and MD5, both weak by current standards. Upgrade the protection of an old key with this command, choosing a new passphrase or entering the same one again:
 
@@ -304,7 +304,7 @@ For data that is not in a file, use `NewWriter` and `NewReader`. QR code images 
 - [Cookbook](docs/cookbook.md): worked examples for common tasks
 - [Commands](docs/commands.md): every command and option
 - [Configuration](docs/configuration.md): changing the default settings
-- [Security](docs/security.md): protections and limits
+- [Security](docs/security.md): how files are protected, strengths, weaknesses and testing
 - [File format](docs/format.md): the layout of encrypted files and keys
 - [Contributing](CONTRIBUTING.md): development and releases
 

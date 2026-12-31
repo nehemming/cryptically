@@ -55,6 +55,8 @@ var (
 	ErrPart = errors.New("this is one part of a split file, so decrypt its manifest instead")
 	// ErrMissingPart reports a split file that does not have all of its parts.
 	ErrMissingPart = errors.New("a part of the split file is missing")
+	// ErrNotEncrypted reports a file that gocrypt made without a key. Anyone could have written it.
+	ErrNotEncrypted = errors.New("gocrypt made it without a key, so anyone could have written it")
 	// ErrUnsigned reports a file without a signature, when one was expected.
 	ErrUnsigned = errors.New("the file is not signed")
 	// ErrSignature reports a file that the expected sender did not sign for this receiver and name.

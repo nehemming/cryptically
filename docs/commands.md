@@ -2,13 +2,15 @@
 
 Options are in the POSIX and GNU style. One dash is for letters, which can be together, and two are for words: `-rzk me_public.pem` is the same as `--random --compress --key me_public.pem`. Options can be before or after the files. After `--`, everything is a file.
 
-Commands that take several files also accept patterns such as `*.txt`, in every shell and on Windows.
+Commands that take several files also accept patterns such as `./*.txt`, in every shell and on Windows. Begin a pattern with `./` or a directory. Otherwise, a file whose name starts with a dash could be taken for an option. If there is a file with the name of an option, the command stops and says so.
+
+An option can be given only once, unless it has no value.
 
 Where a key is needed, give the path of its file, its name in the [key folder](configuration.md#the-key-folder), `-` for standard input, or `env:NAME` for an environment variable that contains the key.
 
 Sizes are in bytes, or end in `K`, `M` or `G` for multiples of 1024.
 
-No command replaces a file unless you use `--force`, and `keygen` never does. Ctrl-C stops any command. It leaves no unfinished files.
+No command replaces a file unless you use `--force`, and `keygen` never does. Ctrl-C stops any command. It leaves no unfinished files, unless you press it twice or the system ends the program by force. What is left then has a name that starts with `.cryptically-`. After `decrypt`, it can contain decrypted content, so delete it.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -73,7 +75,7 @@ Without `--random`, the parts are `notes.txt-001.encoded`, `notes.txt-002.encode
 
 `cryptically decrypt [--key PRIVATE] FILE...`
 
-Decrypts each file, gives it its original name, and prints its checksum. For a split file, give it the manifest, or any numbered part. All of the parts have to be in the same directory. `decrypt *.encoded` works too.
+Decrypts each file, gives it its original name, and prints its checksum. For a split file, give it the manifest, or any numbered part. All of the parts have to be in the same directory. `decrypt ./*.encoded` works too.
 
 It also reads files that `gocrypt` made.
 
@@ -85,11 +87,12 @@ If a file is signed, and the key folder has the public key of the signer, the si
 | --- | --- |
 | `-k`, `--key FILE` | Your private key |
 | `-p`, `--passphrase-file FILE` | Read its passphrase from a file |
-| `--signer FILE` | The public signing key of who you expect the file from. If they did not sign it for you, this fails and writes nothing. Without this option, a signature is mentioned and not checked |
+| `--signer FILE` | The public signing key of who you expect the file from. If they did not sign it for you, this fails and writes nothing. Without this option, only signatures from people in your key folder are checked |
 | `-o`, `--output DIRECTORY` | Where to put the decrypted files |
 | `-n`, `--name NAME` | The name that the encrypted file had, if it was renamed |
 | `--as NAME` | The name for the decrypted file. It is needed if the original name is not safe to use, or starts with a dot, such as `.env` |
-| `-c`, `--stdout` | Write the content to standard output. If the exit code is not 0, do not use what it wrote, because the end could be missing |
+| `--unencrypted` | Read files that `gocrypt` made without a key. Anyone could have written them, so they are refused without this option |
+| `-c`, `--stdout` | Write the content to standard output. In a terminal, characters that control it are shown as text, such as `\x1b`. If the exit code is not 0, do not use what it wrote, because the end could be missing |
 | `--max-size SIZE` | The most that a compressed file can expand to. The default is `10G` |
 | `-f`, `--force` | Replace files that are already there, but never your key or the encrypted files |
 
@@ -156,7 +159,7 @@ Changes the passphrase of a private key, in place. It asks for the new one, or r
 
 `cryptically key split --shares NUMBER FILE`
 
-Splits a private key into sheets of QR codes, as PNG pictures to print. Any `--needed` of the sheets rebuild it with `key join`. Fewer say nothing about the key except its size.
+Splits a private key into sheets of QR codes, as PNG pictures to print. Any `--needed` of the sheets rebuild it with `key join`. Fewer say nothing about the key except its size. It prints the SHA-256 checksum of the key file, to compare after the key is rebuilt.
 
 It works for keys of every type, and for signing keys. The key file does not change, and its passphrase is not needed: a key that has one still needs it after it is rebuilt. Before it saves any picture, it reads all of them back and rebuilds the key.
 
@@ -172,7 +175,7 @@ A post-quantum key or a signing key has one code on each sheet. An RSA key has s
 
 `cryptically key join --output FILE SHEET...`
 
-Rebuilds a private key from its sheets. Give it the PNG pictures, or text files from a QR code reader, as for [`qr join`](#cryptically-qr-join). They can be in any order. It checks that the key is right, and never replaces a file.
+Rebuilds a private key from its sheets. Give it the PNG pictures, or text files from a QR code reader, as for [`qr join`](#cryptically-qr-join). They can be in any order. It checks that the sheets agree, and never replaces a file. It also prints the SHA-256 checksum of the key file. Compare this with the one that `key split` printed, which shows that nobody exchanged the key.
 
 | Option | |
 | --- | --- |

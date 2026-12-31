@@ -246,8 +246,10 @@ func (a *App) parse(flags *flagSet, args []string, minimum, maximum int) ([]stri
 
 	var found []string
 
+	seen := map[flag.Value]bool{}
+
 	for len(args) > 0 {
-		rest, ended, err := readOptions(flags.FlagSet, args)
+		rest, ended, err := readOptions(flags.FlagSet, args, seen)
 		if errors.Is(err, flag.ErrHelp) {
 			text := "Usage: " + use + "\n\n" + about + "\n"
 			if options := flags.list(); options != "" {

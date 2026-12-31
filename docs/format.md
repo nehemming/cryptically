@@ -64,11 +64,15 @@ A manifest is an encrypted file of its own, with this JSON as its content:
 
 ```json
 {
-  "version": 1,
-  "boundName": "the name in the binding of the parts, which is random",
+  "version": 2,
+  "boundName": "a random name, only for these parts",
   "parts": [{"name": "FILE.encoded", "size": 1048576, "sha256": "..."}]
 }
 ```
+
+For the file that the parts make, the name in the binding is `"manifest\0" | boundName`. A file name cannot have a zero byte, so no other file can be listed as a part.
+
+In version 1 of the manifest, the name in the binding is `boundName` alone. A reader must refuse a signed file there, because an attacker could list a file that was signed under its own name.
 
 ## Key files
 
@@ -134,3 +138,5 @@ Each sheet of a private key is a series of codes that starts with `CRYPTK1`. It 
 | | The share |
 
 The shares are from Shamir's secret sharing. The secret is the SHA-256 of the key file, and then the key file. Each byte of it is the constant term of a separate polynomial, whose other coefficients are random bytes. There is one term for each sheet that is needed. The share has the values of the polynomials at the number of the sheet, in the field of AES: 256 elements, with the polynomial `x^8 + x^4 + x^3 + x + 1`.
+
+A reader must compare the SHA-256 after it joins the shares. This shows a mistake, and not a dishonest holder: one who sees the other shares can choose the result.

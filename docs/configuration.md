@@ -47,9 +47,9 @@ cryptically encrypt --key anna notes.txt
 | `anna_signing_public.pem` | `decrypt --signer anna`, and every `decrypt` of a signed file |
 | `anna_signing_private.pem` | `encrypt --sign anna` |
 
-A name is looked up in the key folder first, and then in the current directory. To use a file in the current directory that has the same name, write `./anna`.
+A name is looked up in the key folder first, and then in the current directory. A file there is used only if its name ends in `.pem` or `.key`, because a file called `anna` could be from someone else. To use any other file, or one with the same name as a stored key, write `./anna`.
 
-Only you should be able to change the folder. If other users can, cryptically does not use the keys in it, because somebody could have replaced one.
+Only you should be able to change the folder. If other users can, cryptically does not use the keys in it, because somebody could have replaced one. It checks the owner and the permissions, and not the access control lists that macOS and some Linux systems can add.
 
 ## Keys from a password manager
 

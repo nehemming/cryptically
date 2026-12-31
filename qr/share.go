@@ -14,6 +14,8 @@ import (
 var (
 	// ErrShare reports codes of a private key, for which [JoinShares] is needed.
 	ErrShare = errors.New("these are codes of a private key that was split into sheets")
+	// ErrNotShare reports codes of a file where those of a private key are needed.
+	ErrNotShare = errors.New("these are codes of a file, and not of a private key")
 	// ErrTooFew reports fewer sheets than the key needs.
 	ErrTooFew = errors.New("more sheets are needed")
 	// ErrSheets reports sheets that do not make a key, or numbers of sheets that are not possible.
@@ -80,7 +82,7 @@ func JoinShares(text string) ([]byte, error) {
 
 	for _, next := range found {
 		if next.kind != kindShare {
-			return nil, fmt.Errorf("%w: some are not of a private key", ErrMixed)
+			return nil, ErrNotShare
 		}
 
 		data, err := next.join()

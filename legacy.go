@@ -112,7 +112,7 @@ func openOld(data []byte, key *PrivateKey, boundName string) (name string, conte
 		return "", nil, false, ErrDamaged
 	case !encrypted && key != nil:
 		// It could have been put in the place of an encrypted file.
-		return "", nil, false, fmt.Errorf("%w: gocrypt made it without a key, so decrypt it without one if you trust it", ErrFormat)
+		return "", nil, false, fmt.Errorf("%w: %w", ErrFormat, ErrNotEncrypted)
 	case !encrypted:
 		return string(blocks[oldName]), body, false, nil
 	case key == nil:

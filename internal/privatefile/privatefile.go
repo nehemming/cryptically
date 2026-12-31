@@ -37,8 +37,20 @@ func Read(path string) ([]byte, error) {
 		return nil, fmt.Errorf("check permissions: %w", err)
 	}
 
-	if err = CheckDirectory(filepath.Dir(real)); err != nil {
-		return nil, err
+	// If this is a link, whoever can replace the link or make one can choose another file.
+	link, err := os.Lstat(path)
+	if err != nil {
+		return nil, fmt.Errorf("check permissions: %w", err)
+	}
+
+	if foreign(link) {
+		return nil, fmt.Errorf("%w: %s (%s)", ErrPermissions, path, advice)
+	}
+
+	for _, directory := range []string{filepath.Dir(path), filepath.Dir(real)} {
+		if err = CheckDirectory(directory); err != nil {
+			return nil, err
+		}
 	}
 
 	data, err := io.ReadAll(file)

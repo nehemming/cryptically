@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/nehemming/cryptically/internal/atomicfile"
 )
@@ -185,12 +186,13 @@ func readManifest(ctx context.Context, from *Reader) (manifest, error) {
 			return list, fmt.Errorf("read manifest: %w", err)
 		}
 
-		// Reading one large file many times would take hours.
-		if seen[part.Name] {
+		// Reading one large file many times would take hours. Some systems ignore the case of names.
+		folded := strings.ToLower(part.Name)
+		if seen[folded] {
 			return list, fmt.Errorf("read manifest: %w: it has a part twice", ErrFormat)
 		}
 
-		seen[part.Name] = true
+		seen[folded] = true
 	}
 
 	return list, nil

@@ -448,7 +448,12 @@ func TestOldKeyIsUpdated(t *testing.T) {
 		t.Error("it still warns about the old passphrase")
 	}
 
-	p.run(0, "decrypt", filepath.Join(old, "sample.plain"))
+	p.answers = []string{passphrase}
+	p.run(1, "decrypt", "-k", "old.key", filepath.Join(old, "sample.plain"))
+	p.wantError("use --unencrypted")
+	p.run(2, "decrypt", "--unencrypted", "-k", "old.key", filepath.Join(old, "sample.plain"))
+	p.run(1, "decrypt", "--unencrypted", files[0])
+	p.run(0, "decrypt", "--unencrypted", filepath.Join(old, "sample.plain"))
 	p.wantError("was not encrypted")
 	p.run(2, "decrypt", files[0])
 	p.wantError("--key is needed")
@@ -681,7 +686,7 @@ func TestFailures(t *testing.T) {
 	p.run(1, "encrypt", "-k", "me_private.pem", "me_public.pem")
 	p.wantError("a public key is needed")
 	p.write("long", strings.Repeat("x", 70<<10))
-	p.run(1, "encrypt", "-k", "long", "a")
+	p.run(1, "encrypt", "-k", "./long", "a")
 	p.wantError("too large")
 	p.run(1, "decrypt", "-k", "me_private.pem", "long")
 	p.wantError("not an encrypted file")

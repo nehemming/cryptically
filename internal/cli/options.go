@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
 	"strings"
 	"unicode/utf8"
 )
@@ -13,6 +14,8 @@ var (
 	errNeedsValue    = errors.New("needs a value")
 	errNoValue       = errors.New("does not take a value")
 	errOneDash       = errors.New("needs two dashes")
+	errTwice         = errors.New("can be given only once")
+	errFileOption    = errors.New("this could be an option or a file, because a file has this name (write ./ before file names and patterns, such as ./*.txt)")
 )
 
 const (
@@ -28,8 +31,8 @@ const (
 //
 // It stops at the first argument that is not an option, and returns what is left. Ended says that
 // this follows "--", so all of it is arguments. An error never has the value of an option in it,
-// which could be a secret.
-func readOptions(flags *flag.FlagSet, args []string) (rest []string, ended bool, err error) {
+// which could be a secret. Seen has the options that were set before, so that none is given twice.
+func readOptions(flags *flag.FlagSet, args []string, seen map[flag.Value]bool) (rest []string, ended bool, err error) {
 	for len(args) > 0 {
 		if args[0] == twoDash {
 			return args[1:], true, nil
@@ -55,7 +58,7 @@ func readOptions(flags *flag.FlagSet, args []string) (rest []string, ended bool,
 				next.value, args = args[0], args[1:]
 			}
 
-			if err := next.set(); err != nil {
+			if err := next.set(seen); err != nil {
 				return nil, false, err
 			}
 		}
@@ -86,8 +89,8 @@ func (g given) needsValue() bool {
 }
 
 // set refuses an empty value. A script with a variable that is not set would otherwise turn off a check
-// without a word.
-func (g given) set() error {
+// without a word. It also refuses a second value, because the first would be ignored.
+func (g given) set(seen map[flag.Value]bool) error {
 	if g.value == "" {
 		return fmt.Errorf("%s %w", optionName(g.option), errNeedsValue)
 	}
@@ -96,12 +99,24 @@ func (g given) set() error {
 		return fmt.Errorf("%s: %w", optionName(g.option), err)
 	}
 
+	// The letter and the word of an option share this.
+	if seen[g.option.Value] && !isBool(g.option) {
+		return fmt.Errorf("%s %w", optionName(g.option), errTwice)
+	}
+
+	seen[g.option.Value] = true
+
 	return nil
 }
 
 // splitOption returns the options in one argument, such as --env, --env=prod, -v or -vx. Only the
 // last can need a value. For a request for help, the error is flag.ErrHelp.
 func splitOption(flags *flag.FlagSet, arg string) ([]given, error) {
+	// A pattern such as *.txt can match a file with this name, which somebody else chose.
+	if _, err := os.Lstat(arg); err == nil {
+		return nil, fmt.Errorf("%w: %q", errFileOption, arg)
+	}
+
 	if strings.HasPrefix(arg, twoDash) {
 		return splitWord(flags, arg)
 	}

@@ -30,6 +30,8 @@ var (
 	errNoOutput = errors.New("--output is needed")
 	errNoParts  = errors.New("--manifest needs the parts too, such as parts/*.encoded")
 	errForceSet = errors.New("--force is not for codes with a manifest, so use an empty directory")
+	errOpen     = errors.New("--unencrypted is for files without a key, so it cannot be used with one")
+	errSameName = errors.New("two of these files have the same name, so one would replace the other")
 	errStdin    = errors.New("only one thing can be from standard input")
 	errNoSign   = errors.New("--passphrase-file is for the key of --sign")
 	errReadBack = errors.New("a picture could not be read back, so nothing was made")
@@ -61,7 +63,7 @@ func (a *App) encrypt(ctx context.Context, args []string) error {
 		return err
 	}
 
-	if err = checkEncrypt(files, *keyFile, *signFile, *passphraseFile); err != nil {
+	if err = checkEncrypt(files, *keyFile, *signFile, *passphraseFile, options.Random); err != nil {
 		return fmt.Errorf("%w: %w", ErrUsage, err)
 	}
 
@@ -115,13 +117,26 @@ func (a *App) encryptKeys(ctx context.Context, keys store, keyFile, signFile, pa
 	return key, signer, err
 }
 
-func checkEncrypt(files []string, keyFile, signFile, passphraseFile string) error {
+func checkEncrypt(files []string, keyFile, signFile, passphraseFile string, random bool) error {
 	if keyFile == "" {
 		return errNoKey
 	}
 
 	if signFile == "" && passphraseFile != "" {
 		return errNoSign
+	}
+
+	if !random {
+		names := map[string]bool{}
+
+		for _, file := range files {
+			name := strings.ToLower(filepath.Base(file))
+			if names[name] {
+				return fmt.Errorf("%w: %s", errSameName, filepath.Base(file))
+			}
+
+			names[name] = true
+		}
 	}
 
 	// A second use of standard input would find it empty, and encrypt nothing.
@@ -178,14 +193,16 @@ func (a *App) decrypt(ctx context.Context, args []string) error {
 	toStdout := flags.bool("stdout", "c", "write the content to standard output, not to a file")
 	flags.BoolVar(&options.Overwrite, "force", false, "replace files that are already there")
 	flags.shorten("force", "f")
+	open := flags.bool("unencrypted", "", "read files that gocrypt made without a key, which anyone could have written")
 
 	files, err := a.parseFiles(flags, args)
 	if err != nil {
 		return err
 	}
 
-	if len(files) > 1 && (*toStdout || options.BoundName != "" || options.FileName != "") {
-		return fmt.Errorf("%w: %w", ErrUsage, errOneFile)
+	one := *toStdout || options.BoundName != "" || options.FileName != ""
+	if err = checkDecrypt(files, one, *open, *keyFile+*signerFile+*passphraseFile != ""); err != nil {
+		return fmt.Errorf("%w: %w", ErrUsage, err)
 	}
 
 	if options.MaxExpanded, err = parseSize(cmp.Or(*limit, defaultMaxSize)); err != nil {
@@ -193,38 +210,58 @@ func (a *App) decrypt(ctx context.Context, args []string) error {
 	}
 
 	if *toStdout {
-		options.Output = a.Stdout
+		shown := newScreen(a.Stdout)
+		defer shown.end()
+
+		options.Output = shown
 	}
 
+	return a.decryptWith(ctx, files, *keyFile, *signerFile, *passphraseFile, *open, options)
+}
+
+func checkDecrypt(files []string, one, unencrypted, keys bool) error {
+	if unencrypted && keys {
+		return errOpen
+	}
+
+	if len(files) > 1 && one {
+		return errOneFile
+	}
+
+	return nil
+}
+
+// decryptWith finds the keys, and decrypts files with them.
+func (a *App) decryptWith(ctx context.Context, files []string, keyFile, signerFile, passphraseFile string, unencrypted bool, options cryptically.DecryptOptions) error {
 	keys, err := openStore()
 	if err != nil {
 		return err
 	}
 
-	if *keyFile, err = keys.find(decryptKey(*keyFile), "", privateSuffix); err != nil {
+	if keyFile, err = keys.find(decryptKey(keyFile), "", privateSuffix); err != nil {
 		return err
 	}
 
-	if *signerFile, err = keys.find(*signerFile, signingInfix, publicSuffix); err != nil {
+	if signerFile, err = keys.find(signerFile, signingInfix, publicSuffix); err != nil {
 		return err
 	}
 
 	known, names := a.signers(ctx, keys)
 	options.Known = known
 
-	if *signerFile != "" {
-		if options.Signer, err = a.verifyingKey(ctx, *signerFile); err != nil {
+	if signerFile != "" {
+		if options.Signer, err = a.verifyingKey(ctx, signerFile); err != nil {
 			return err
 		}
 	}
 
-	open, err := a.opener(ctx, keys, *keyFile, *passphraseFile)
+	open, err := a.opener(ctx, keys, keyFile, passphraseFile, unencrypted)
 	if err != nil {
 		return err
 	}
 
 	// The sender chose the names of the files, so one could be the name of your key.
-	options.Keep = append(keys.files(), *keyFile, *passphraseFile, *signerFile)
+	options.Keep = append(keys.files(), keyFile, passphraseFile, signerFile)
 
 	return a.decryptAll(ctx, files, open, names, options)
 }
@@ -232,7 +269,15 @@ func (a *App) decrypt(ctx context.Context, args []string) error {
 // opener decrypts a file, and returns the name of the key if it was found in the key folder.
 type opener func(ctx context.Context, file string, options cryptically.DecryptOptions) (cryptically.Decrypted, string, error)
 
-func (a *App) opener(ctx context.Context, keys store, keyFile, passphraseFile string) (opener, error) {
+func (a *App) opener(ctx context.Context, keys store, keyFile, passphraseFile string, unencrypted bool) (opener, error) {
+	if unencrypted {
+		return func(ctx context.Context, file string, options cryptically.DecryptOptions) (cryptically.Decrypted, string, error) {
+			result, err := cryptically.DecryptFile(ctx, file, nil, options)
+
+			return result, "", err
+		}, nil
+	}
+
 	if keyFile == "" {
 		ring, err := a.keyring(ctx, keys, passphraseFile)
 		if err != nil {
@@ -289,9 +334,16 @@ func (a *App) decryptAll(ctx context.Context, files []string, open opener, names
 		if err != nil {
 			if errors.Is(err, cryptically.ErrFileName) {
 				err = fmt.Errorf("%w (choose another name with --as)", err)
+			} else if errors.Is(err, cryptically.ErrNotEncrypted) {
+				err = fmt.Errorf("%w (use --unencrypted if you trust it)", err)
 			}
 
 			return fmt.Errorf("%s: %w", file, err)
+		}
+
+		// Two files can have the same original name. With --force, the second would replace the first.
+		if result.Path != "" {
+			options.Keep = append(options.Keep, result.Path)
 		}
 
 		for _, path := range result.Files {
