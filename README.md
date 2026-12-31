@@ -118,6 +118,13 @@ Anna keeps `anna_signing_private.pem` secret and gives you `anna_signing_public.
 cryptically encrypt --key me_public.pem --sign anna_signing_private.pem notes.txt
 ```
 
+Signing keys can have a passphrase too, supplied in the same ways as for an encryption key:
+
+```bash
+echo "$SECRET" | cryptically keygen --signing --passphrase-file - anna
+echo "$SECRET" | cryptically encrypt --key me_public.pem --sign anna_signing_private.pem --passphrase-file - notes.txt
+```
+
 Give the public signing key when you decrypt:
 
 ```bash
