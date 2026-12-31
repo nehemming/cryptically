@@ -9,6 +9,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 )
 
 const (
@@ -25,8 +27,14 @@ const backupPrefix = ".cryptically-old-"
 // ErrExists reports a file that is already there.
 var ErrExists = errors.New("the file already exists")
 
+// ErrKept reports a replaced file that could not have its name again, because another program took it.
+var ErrKept = errors.New("the old file could not be put back, and is now")
+
 // Group is some files in one directory that belong together.
 type Group struct {
+	// CheckOld looks at each file that is being replaced, just before that. With an error, it stays.
+	CheckOld func(path string) error
+
 	root      *os.Root
 	overwrite bool
 	files     []*File
@@ -48,8 +56,11 @@ type File struct {
 	file      *os.File
 	name      string
 	temporary string
-	// backup is another name of the file that this one replaced, or "".
-	backup      string
+	// backups are other names of the files that this one replaced, the latest last. There can be more than
+	// one if another program made a file with the same name at the same moment.
+	backups []string
+	// isMoved is set if a backup is the only name of its file.
+	isMoved     bool
 	isCommitted bool
 	// directory is set if the file has no name yet. It stays open until it gets one.
 	directory *os.File
@@ -156,17 +167,23 @@ func (f *File) Close() error {
 	return nil
 }
 
-// Commit gives every file its name. If one cannot have it, Close puts back what the others replaced.
+// Commit gives every file its name. If one cannot have it, none has, and what they replaced is put back.
 func (g *Group) Commit() error {
 	for _, next := range g.files {
 		if err := g.commit(next); err != nil {
+			for _, one := range g.files {
+				if undoErr := g.undo(one); undoErr != nil {
+					err = fmt.Errorf("%w; %w", err, undoErr)
+				}
+			}
+
 			return err
 		}
 	}
 
 	for _, next := range g.files {
-		if next.backup != "" {
-			_ = g.root.Remove(next.backup)
+		for _, backup := range next.backups {
+			_ = g.root.Remove(backup)
 		}
 
 		next.release()
@@ -179,12 +196,8 @@ func (g *Group) Commit() error {
 
 func (g *Group) commit(next *File) error {
 	if next.IsHidden() {
-		// A temporary name would leave the content behind if this process ended here. So the file that
-		// it replaces has to move first.
 		if g.overwrite {
-			if err := g.backUp(next, true); err != nil {
-				return err
-			}
+			return g.replace(next)
 		}
 
 		return g.reveal(next)
@@ -206,19 +219,12 @@ func (g *Group) commit(next *File) error {
 
 		return nil
 	} else {
-		// Some file systems have no links. This takes the name, and fails if it is taken.
-		file, err := g.root.OpenFile(next.name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, Private)
-		if errors.Is(err, fs.ErrExist) {
-			return fmt.Errorf("%w: %s", ErrExists, g.Path(next.name))
-		} else if err != nil {
-			return fmt.Errorf("create file: %w", err)
+		// Some file systems have no links.
+		if err := g.claim(next.name); err != nil {
+			return err
 		}
 
 		next.isCommitted = true
-
-		if err := file.Close(); err != nil {
-			return fmt.Errorf("create file: %w", err)
-		}
 	}
 
 	if err := g.root.Rename(next.temporary, next.name); err != nil {
@@ -228,6 +234,22 @@ func (g *Group) commit(next *File) error {
 	next.isCommitted, next.temporary = true, ""
 
 	return nil
+}
+
+// replace gives a hidden file the name of another file. A temporary name would leave the content behind if
+// this process ended here, so the other file has to move first. If a new one appears, that moves too.
+func (g *Group) replace(next *File) error {
+	const tries = 20
+
+	for try := 1; ; try++ {
+		if err := g.backUp(next, true); err != nil {
+			return err
+		}
+
+		if err := g.reveal(next); !errors.Is(err, ErrExists) || try == tries {
+			return err
+		}
+	}
 }
 
 // reveal gives a hidden file its name in one step. It never replaces a file.
@@ -269,20 +291,101 @@ func (g *Group) backUp(next *File, move bool) error {
 
 	// With a link, there is a file with the right name at every moment. Not all file systems have them.
 	if move || g.root.Link(next.name, backup) != nil {
-		if err := g.root.Rename(next.name, backup); err != nil {
+		if err := g.root.Rename(next.name, backup); errors.Is(err, fs.ErrNotExist) {
+			return nil // another program has just moved it
+		} else if err != nil {
 			return fmt.Errorf("keep the old file: %w", err)
+		}
+
+		next.isMoved = true
+	}
+
+	next.backups = append(next.backups, backup)
+
+	if g.CheckOld != nil {
+		return g.CheckOld(g.Path(backup))
+	}
+
+	return nil
+}
+
+// undo takes the name from a file again, and puts back what it replaced. If that is more than one file, only
+// the latest can have the name. The others are kept, and the error says where they are.
+func (g *Group) undo(next *File) error {
+	backups := next.backups
+	next.backups = nil
+
+	if next.isCommitted {
+		next.isCommitted = false
+
+		if len(backups) == 0 {
+			_ = g.root.Remove(next.name)
+
+			return nil
+		}
+
+		// This replaces the new file, so that the name is never free.
+		last := len(backups) - 1
+		if g.root.Rename(backups[last], next.name) == nil {
+			backups = backups[:last]
+		}
+	} else if !next.isMoved {
+		// The old file still has its name.
+		for _, backup := range backups {
+			_ = g.root.Remove(backup)
+		}
+
+		return nil
+	}
+
+	var kept []string
+
+	for _, backup := range slices.Backward(backups) {
+		if g.putBack(backup, next.name) != nil {
+			kept = append(kept, g.Path(backup))
 		}
 	}
 
-	next.backup = backup
+	if len(kept) > 0 {
+		return fmt.Errorf("%w: %s", ErrKept, strings.Join(kept, ", "))
+	}
+
+	return nil
+}
+
+// putBack gives a file its old name. Another program can have taken that, and must not lose its file.
+func (g *Group) putBack(backup, name string) error {
+	if err := g.root.Link(backup, name); err == nil {
+		_ = g.root.Remove(backup)
+
+		return nil
+	}
+
+	// Some file systems have no links.
+	if err := g.claim(name); err != nil {
+		return err
+	}
+
+	return g.root.Rename(backup, name) //nolint:wrapcheck // the caller only needs to know that it failed
+}
+
+// claim takes a name with an empty file, and fails if it is taken.
+func (g *Group) claim(name string) error {
+	file, err := g.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, Private)
+	if errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("%w: %s", ErrExists, g.Path(name))
+	} else if err != nil {
+		return fmt.Errorf("create file: %w", err)
+	}
+
+	_ = file.Close() // it is empty
 
 	return nil
 }
 
 func temporaryName() string { return ".cryptically-" + rand.Text() }
 
-// Close removes every file that was not committed. If only some files of a group have their names,
-// it removes those too, and puts back what they replaced.
+// Close removes every file that was not committed.
 func (g *Group) Close() {
 	for _, next := range g.files {
 		_ = next.file.Close() // it is usually closed already
@@ -290,12 +393,6 @@ func (g *Group) Close() {
 
 		if next.temporary != "" {
 			_ = g.root.Remove(next.temporary)
-		}
-
-		if next.backup != "" {
-			_ = g.root.Rename(next.backup, next.name)
-		} else if next.isCommitted {
-			_ = g.root.Remove(next.name)
 		}
 	}
 

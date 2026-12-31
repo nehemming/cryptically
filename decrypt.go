@@ -399,6 +399,9 @@ func save(ctx context.Context, from checkedReader, result Decrypted, options Dec
 
 	defer group.Close()
 
+	// Decrypting can take long, and a key could have got this name since the first check.
+	group.CheckOld = func(path string) error { return checkOld(path, group.Path(name), result, options) }
+
 	file, err := group.CreateHidden(name, atomicfile.Private)
 	if err != nil {
 		return Decrypted{}, fmt.Errorf("decrypt: %w", err)
@@ -411,11 +414,6 @@ func save(ctx context.Context, from checkedReader, result Decrypted, options Dec
 	}
 
 	if err := errors.Join(file.Close(), context.Cause(ctx)); err != nil {
-		return Decrypted{}, err
-	}
-
-	// Decrypting can take long, and a key could have got this name since the first check.
-	if _, err := outputName(result, &options); err != nil {
 		return Decrypted{}, err
 	}
 
@@ -465,27 +463,35 @@ func outputName(result Decrypted, options *DecryptOptions) (string, error) {
 		return "", err
 	}
 
-	target, err := os.Stat(filepath.Join(options.Directory, name))
+	path := filepath.Join(options.Directory, name)
+
+	return name, checkOld(path, path, result, *options)
+}
+
+// checkOld reports a file that must not be replaced. It can have another name for a moment, so the name
+// for messages is separate.
+func checkOld(path, name string, result Decrypted, options DecryptOptions) error {
+	target, err := os.Stat(path)
 	if err != nil {
-		return name, nil //nolint:nilerr // there is nothing to replace
+		return nil //nolint:nilerr // there is nothing to replace
 	}
 
 	for _, path := range slices.Concat(result.Files, options.Keep) {
 		if used, err := os.Stat(path); err == nil && os.SameFile(target, used) {
-			return "", fmt.Errorf("%w: %s", ErrInUse, path)
+			return fmt.Errorf("%w: %s", ErrInUse, path)
 		}
 	}
 
 	if options.Overwrite && target.Mode().IsRegular() {
-		return name, checkPrecious(filepath.Join(options.Directory, name))
+		return checkPrecious(path, name)
 	}
 
-	return name, nil
+	return nil
 }
 
-// checkPrecious reports a file that must not be replaced. The sender chooses the name of decrypted
+// checkPrecious reports a key or an encrypted file. The sender chooses the name of decrypted
 // content, and it could be that of a private key, or of an encrypted file that is still to be read.
-func checkPrecious(path string) error {
+func checkPrecious(path, name string) error {
 	file, err := openSource(path)
 	if err != nil {
 		return err
@@ -494,7 +500,7 @@ func checkPrecious(path string) error {
 	defer file.close()
 
 	if file.form != formUnknown || isOld(file) {
-		return fmt.Errorf("%w: %s", ErrPrecious, path)
+		return fmt.Errorf("%w: %s", ErrPrecious, name)
 	}
 
 	start, err := io.ReadAll(io.LimitReader(file, maxKeySearch))
@@ -505,7 +511,7 @@ func checkPrecious(path string) error {
 	defer clear(start)
 
 	if keyMark.Match(start) {
-		return fmt.Errorf("%w: %s", ErrPrecious, path)
+		return fmt.Errorf("%w: %s", ErrPrecious, name)
 	}
 
 	return nil
@@ -514,8 +520,10 @@ func checkPrecious(path string) error {
 // maxKeySearch is how much of a file is searched for a key. Certificates or notes can be before it.
 const maxKeySearch = 1 << 20
 
-// keyMark finds keys of this program, OpenSSL, OpenSSH, PGP, PuTTY and age.
-var keyMark = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*(PRIVATE|PUBLIC) KEY|PuTTY-User-Key-File-|AGE-SECRET-KEY-`)
+// keyMark finds keys of this program, OpenSSL, SSH, PGP, PuTTY and age. For SSH, that includes the lists of
+// keys that can log in, and of known computers.
+var keyMark = regexp.MustCompile(`---- ?BEGIN [A-Z0-9 ]*(PRIVATE|PUBLIC) KEY|PuTTY-User-Key-File-|` +
+	`(ssh|ecdsa)-[a-z0-9@.-]+ AAAA|AGE-(SECRET-KEY|PLUGIN)-|\bage1[a-z0-9]{58}`)
 
 type checkedReader interface {
 	io.Reader

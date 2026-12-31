@@ -78,6 +78,8 @@ The number of the chunk, its tag and the checksum at the end already show every 
 
 **A forced end can leave decrypted content on some disks.** On the usual disks of macOS (APFS) and Linux, a file that is being decrypted has no name until it is complete, so the system deletes it if the program is killed. Windows, and disks such as exFAT USB sticks, cannot do that. There, the content is first encrypted with a random key that exists only in memory. It is written decrypted only at the end, in a file with a name that starts with `.cryptically-`. If the program is killed in that last moment, the file can remain, so delete it. This also needs free space for the content twice.
 
+**Replacing a file leaves its name free for a moment.** With `decrypt --force`, the old file moves away just before the new one gets its name. A file that gets the name in that moment is replaced too, unless it is a key or an encrypted file. In a directory that others can write to, such as `/tmp`, another user could take the name on purpose. Then the command fails, and the message says where the old file is. So do not use `--force` there. If the program is killed in that moment, the old file remains with a name that starts with `.cryptically-old-`.
+
 **It does not erase the original.** Modern disks can keep copies of deleted files. Use disk encryption.
 
 **It has had no independent audit.** The reviews so far were part of its development. The known methods are standard, and the way in which they are combined has not been examined by an outside specialist.
@@ -110,7 +112,7 @@ Problems that were found and fixed are in the [changelog](../CHANGELOG.md). To r
 | Send a signed file on to somebody else, as if the signer had | The signature is for one receiver, one name and one file name | Yes |
 | Put a signed file into a false manifest, to give it another name | Parts of a manifest have a binding that no file name can have | Yes |
 | Get unchecked content into another program, with `--stdout` | Content is held back until the signature is right, if `--signer` is used or the signer is in the key folder. Other content is written as it is decrypted, so ignore it if the exit code is not 0 | Yes |
-| Choose a file name that writes to another directory, or replaces a key | Such names are refused. Even with `--force`, `decrypt` never replaces a key or an encrypted file. It recognizes keys of this program, OpenSSL, OpenSSH, PGP, PuTTY and age | Yes |
+| Choose a file name that writes to another directory, or replaces a key | Such names are refused. Even with `--force`, `decrypt` never replaces a key or an encrypted file. It recognizes keys of this program, OpenSSL, SSH, PGP, PuTTY and age, and files that this program or `gocrypt` encrypted. It does not recognize files that other programs encrypted | Yes |
 | Choose a file name that a later command takes for an option, such as `--key=x.txt` | Names that start with a dash are refused. A command stops if a file has the name of an option, or if an option is given twice | Yes |
 | Put control characters into a name or the content, to mislead in a terminal or change the clipboard | They are refused in file names, and shown as text in a terminal | Yes |
 | Put an unencrypted file from `gocrypt` in the place of an encrypted one | It is refused without `--unencrypted` | Yes |
@@ -146,7 +148,7 @@ A key in an environment variable can be read by other programs that run as you, 
 ### The key folder
 
 - A name is looked up in the key folder first. A file in the current directory is used only if its name ends in `.pem` or `.key`, or if it is written as `./name`.
-- Stored keys are not used if the permissions let other users change them, the folder, or a link or directory on the way there. On Windows, only the folder and the file are checked. A key that you give as a file is not checked. Access control lists, which macOS and some Linux systems can add, are not checked.
+- Stored keys are not used if the permissions let other users, or a group, change them, the folder, or a link or directory on the way there. If that happens, the message names the place, and `chmod go-w` corrects it. On Windows, only the folder and the file are checked. A key that you give as a file is not checked. Access control lists, which macOS and some Linux systems can add, are not checked.
 - `keygen` and the `key` commands never replace a key with another one, and `key remove` needs `--force` for a private key.
 - Adding a public key does not prove whose it is. Compare its fingerprint with the owner first.
 - Nothing is signed without `--sign`.

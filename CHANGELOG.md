@@ -42,7 +42,8 @@ These problems were found in reviews before the first release, and fixed:
 - Content and file names could send control characters to a terminal.
 - Decrypted content could be left on the disk if the system killed the program during `decrypt`.
 - A small text file could make `qr join` use a large amount of memory.
-- With `--force`, one file could replace another from the same command.
+- With `--force`, one file could replace another from the same command, or a key that was given by its name in the key folder.
+- If `decrypt --force` failed, putting the old file back could replace a file that another program had just made.
 
 ### Changed
 

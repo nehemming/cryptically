@@ -33,16 +33,9 @@ func changeable(file *os.File) (bool, error) {
 
 func isShared(info fs.FileInfo) bool {
 	// In a sticky directory, such as /tmp, users cannot replace each other's files.
-	return foreign(info) || info.Mode().Perm()&0o022 != 0 && info.Mode()&fs.ModeSticky == 0
-}
+	isSticky := info.IsDir() && info.Mode()&fs.ModeSticky != 0
 
-// isPrivateGroup reports a directory that only this user and their own group can change. Many Linux systems
-// give every user a group with the same number, and let that change new directories.
-func isPrivateGroup(info fs.FileInfo) bool {
-	owner, known := info.Sys().(*syscall.Stat_t)
-
-	return known && !foreign(info) && info.Mode().Perm()&0o002 == 0 &&
-		int(owner.Gid) == os.Getgid() && os.Getgid() == os.Getuid()
+	return foreign(info) || info.Mode().Perm()&0o022 != 0 && !isSticky
 }
 
 // checkWay follows a path from the root, through every link. Whoever can change one of the directories,
@@ -87,7 +80,7 @@ func checkWay(path string) error {
 			}
 
 			rest = append(strings.Split(target, separator), rest...)
-		case info.IsDir() && isShared(info) && !isPrivateGroup(info):
+		case info.IsDir() && isShared(info):
 			return errDirectory(next)
 		default:
 			current = next

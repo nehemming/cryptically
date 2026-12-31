@@ -158,6 +158,11 @@ func TestForceKeepsWhatMatters(t *testing.T) {
 		"pgp.asc":         "-----BEGIN PGP PRIVATE KEY BLOCK-----\n",
 		"login.ppk":       "PuTTY-User-Key-File-3: ssh-ed25519\n",
 		"age.txt":         "# created\nAGE-SECRET-KEY-1ABC\n",
+		"plugin.txt":      "AGE-PLUGIN-YUBIKEY-1ABC\n",
+		"receiver.txt":    "age1" + strings.Repeat("q", 58) + "\n",
+		"ssh2":            "---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----\n",
+		"id_ed25519.pub":  "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHV1 me@example\n",
+		"authorized_keys": "# mine\nrestrict,pty sk-ssh-ed25519@openssh.com AAAAGnNrLXNz me@example\n",
 	} {
 		p.write(filepath.Join("evil", name), "EVIL")
 		p.run(0, "encrypt", "-f", "-k", "me_public.pem", "-o", "in", filepath.Join("evil", name))
@@ -184,6 +189,22 @@ func TestEncryptKeepsInputs(t *testing.T) {
 	p.write("me_signing_private", "three")
 	p.run(1, "encrypt", "-f", "-k", "me_public.pem", "--sign", "me_signing_private.pem", "-e", "pem", "me_signing_private")
 	p.wantError("in use: me_signing_private.pem")
+
+	// The same is true for keys that are given by their names in the key folder.
+	p.run(0, "keygen", "--store", "you")
+	p.run(0, "keygen", "--store", "--signing", "you")
+
+	folder := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "cryptically", "keys")
+	for _, name := range []string{"you_public", "you_signing_private"} {
+		p.write(name, "four")
+		before := p.read(filepath.Join(folder, name+".pem"))
+		p.run(1, "encrypt", "-f", "-k", "you", "--sign", "you", "-e", "pem", "-o", folder, name)
+		p.wantError("in use")
+
+		if p.read(filepath.Join(folder, name+".pem")) != before {
+			t.Errorf("%s was replaced", name)
+		}
+	}
 
 	if got := p.read("n.encoded"); got != "two" {
 		t.Errorf("got %q", got)

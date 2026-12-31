@@ -80,14 +80,12 @@ func (a *App) encrypt(ctx context.Context, args []string) error {
 		}
 	}
 
-	key, signer, err := a.encryptKeys(ctx, store{settings.Keys}, *keyFile, *signFile, *passphraseFile)
+	options.Keep = append(slices.Clone(files), *passphraseFile)
+
+	key, err := a.encryptKeys(ctx, store{settings.Keys}, *keyFile, *signFile, *passphraseFile, &options)
 	if err != nil {
 		return err
 	}
-
-	options.Signer = signer
-	// With --force, one of these could be replaced before it is read.
-	options.Keep = append(slices.Clone(files), *keyFile, *signFile, *passphraseFile)
 
 	for _, file := range files {
 		made, err := a.encryptOne(ctx, file, key, options)
@@ -101,25 +99,28 @@ func (a *App) encrypt(ctx context.Context, args []string) error {
 	return nil
 }
 
-// encryptKeys reads the key of the receiver, and the key to sign with if there is one.
-func (a *App) encryptKeys(ctx context.Context, keys store, keyFile, signFile, passphraseFile string) (*cryptically.PublicKey, *cryptically.SigningKey, error) {
+// encryptKeys reads the key of the receiver, and the key to sign with if there is one. With --force, one
+// of these could be replaced, so it adds them to the files to keep.
+func (a *App) encryptKeys(ctx context.Context, keys store, keyFile, signFile, passphraseFile string, options *cryptically.EncryptOptions) (*cryptically.PublicKey, error) {
 	keyFile, err := keys.find(keyFile, "", publicSuffix)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	if signFile, err = keys.find(signFile, signingInfix, privateSuffix); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
+
+	options.Keep = append(options.Keep, keyFile, signFile)
 
 	key, err := a.publicKey(ctx, keyFile)
 	if err != nil || signFile == "" {
-		return key, nil, err
+		return key, err
 	}
 
-	signer, err := a.signingKey(ctx, signFile, passphraseFile)
+	options.Signer, err = a.signingKey(ctx, signFile, passphraseFile)
 
-	return key, signer, err
+	return key, err
 }
 
 func checkEncrypt(files []string, keyFile, signFile, passphraseFile string, random bool) error {

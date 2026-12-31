@@ -2,7 +2,9 @@ package cryptically_test
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
+	"io"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -172,6 +174,34 @@ func TestEmailedOldFile(t *testing.T) {
 
 		if out.String() != want || want == "" {
 			t.Errorf("%s: got %q", change, out.String())
+		}
+	}
+}
+
+// TestTextAfterPadding joins two texts. Decoders can accept that, depending on where the first one ends.
+func TestTextAfterPadding(t *testing.T) {
+	key := newKey(t)
+	directory := t.TempDir()
+
+	made, err := cryptically.Encrypt(t.Context(), bytes.NewReader(make([]byte, 20000)), "a", key.Public(), cryptically.EncryptOptions{Directory: directory})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(made.Files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	encode := base64.StdEncoding.EncodeToString
+
+	for _, end := range []int{766, 1534, 3070, 3071, 6142} {
+		if err := os.WriteFile(made.Files[0], []byte(encode(data[:end])+encode(data[end:])), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := cryptically.DecryptFile(t.Context(), made.Files[0], key, cryptically.DecryptOptions{Output: io.Discard}); !errors.Is(err, cryptically.ErrDamaged) {
+			t.Errorf("%d: got %v", end, err)
 		}
 	}
 }

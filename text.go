@@ -44,9 +44,12 @@ func newTextReader(from io.Reader) io.Reader {
 
 // quietReader leaves out the noise. It does not accept much of it in one place, because reading that
 // could not be canceled.
+//
+// It also refuses anything after the padding, which the decoder does not always do.
 type quietReader struct {
-	from  io.Reader
-	noise int
+	from     io.Reader
+	noise    int
+	isPadded bool
 }
 
 const maxNoise = 1 << 20
@@ -56,7 +59,12 @@ func (r *quietReader) Read(data []byte) (int, error) {
 		count, err := r.from.Read(data)
 		r.noise += count
 
-		if count = len(withoutNoise(data[:count])); count > 0 || err != nil || len(data) == 0 {
+		clean := withoutNoise(data[:count])
+		if !r.isValid(clean) {
+			return 0, ErrDamaged
+		}
+
+		if count = len(clean); count > 0 || err != nil || len(data) == 0 {
 			r.noise = 0
 
 			return count, err //nolint:wrapcheck // the decoder needs io.EOF as it is
@@ -66,6 +74,19 @@ func (r *quietReader) Read(data []byte) (int, error) {
 			return 0, ErrDamaged
 		}
 	}
+}
+
+// isValid reports whether only padding follows the first padding, if there was any.
+func (r *quietReader) isValid(data []byte) bool {
+	for _, one := range data {
+		if one == '=' {
+			r.isPadded = true
+		} else if r.isPadded {
+			return false
+		}
+	}
+
+	return true
 }
 
 // textReader reports text that is not valid as damage.

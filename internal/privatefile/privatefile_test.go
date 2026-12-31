@@ -4,6 +4,7 @@ package privatefile_test
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -104,8 +105,9 @@ func TestWay(t *testing.T) {
 	}
 }
 
-// TestPrivateGroup has a directory that the group of the user can change, as many Linux systems make them.
-func TestPrivateGroup(t *testing.T) {
+// TestGroupCanChange has a directory that the group of the user can change. Even a group with the name of the
+// user can have other members.
+func TestGroupCanChange(t *testing.T) {
 	outer := filepath.Join(t.TempDir(), "config")
 	inner := filepath.Join(outer, "inner")
 	path := filepath.Join(inner, "f")
@@ -114,12 +116,16 @@ func TestPrivateGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := privatefile.ErrPermissions
-	if os.Getuid() == os.Getgid() {
-		want = nil
+	if _, err := privatefile.Read(path); !errors.Is(err, privatefile.ErrPermissions) {
+		t.Errorf("got %v", err)
 	}
 
-	if _, err := privatefile.Read(path); !errors.Is(err, want) {
-		t.Errorf("got %v, want %v", err, want)
+	// The sticky bit means nothing for a file.
+	if err := errors.Join(os.Chmod(outer, 0o755), os.Chmod(path, 0o666|fs.ModeSticky)); err != nil {
+		t.Skip(err) // some systems do not let users set it
+	}
+
+	if _, err := privatefile.Read(path); !errors.Is(err, privatefile.ErrPermissions) {
+		t.Errorf("sticky file: got %v", err)
 	}
 }
