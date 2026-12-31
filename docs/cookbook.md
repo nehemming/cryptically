@@ -11,6 +11,8 @@ In these examples, `me_public.pem` and `me_private.pem` are your own keys, and `
 - [Add, change or remove a passphrase](#add-change-or-remove-a-passphrase)
 - [Replace a lost public key](#replace-a-lost-public-key)
 - [Check that a public key is genuine](#check-that-a-public-key-is-genuine)
+- [Keep keys in the key folder](#keep-keys-in-the-key-folder)
+- [Keep your private key in a password manager](#keep-your-private-key-in-a-password-manager)
 
 **Files**
 
@@ -123,6 +125,94 @@ anna_public.pem
 ```
 
 Ask Anna to run the same command on the original, and compare the two fingerprints by phone or in person. If they differ, do not use the key.
+
+## Keep keys in the key folder
+
+If you exchange files with several people, paths to key files become a nuisance. Put the keys in the key folder, and use short names.
+
+Create your own keys there, and add those that you have already:
+
+```bash
+cryptically keygen --store me
+cryptically key add anna_public.pem anna_signing_public.pem
+```
+
+The name comes from the file, so `anna_public.pem` becomes `anna`. To choose another, use `--name`:
+
+```bash
+cryptically key add --name anna-work anna_public.pem
+```
+
+See what is in the folder, and where it is:
+
+```bash
+cryptically key list
+```
+
+```text
+Key folder: /Users/me/.config/cryptically/keys
+
+NAME          HAS              TYPE     FINGERPRINT
+anna          public           pq       SHA256:FUCm5IP286XZeh1NjrSWG3iRQxfpFK6KeVGHDlj5I4I
+anna-work     public           pq       SHA256:FUCm5IP286XZeh1NjrSWG3iRQxfpFK6KeVGHDlj5I4I
+anna_signing  public           signing  SHA256:fty4kXW6R+pewn+7VhXrhgF5/bDN9TAnA30EnDAzcUU
+me            private, public  pq       SHA256:8Jm0gq0p1mM2vVbYxw3o7m5r9m1Zk5y0QWmQ2x0dZbE
+```
+
+Encrypt a file for Anna, and one for yourself:
+
+```bash
+cryptically encrypt --key anna notes.txt
+cryptically encrypt --key me wallet.txt
+```
+
+To decrypt, no key has to be named. The program tries the private keys in the folder and uses the one that fits:
+
+```bash
+cryptically decrypt --output received wallet.txt.encoded
+```
+
+If the file is signed by someone whose signing key is in the folder, the output says so, such as `signed by anna`. Files that are not signed are still decrypted. To insist on a signature, use `--signer anna`.
+
+Remove a key that you no longer need:
+
+```bash
+cryptically key remove anna-work
+```
+
+Removing a private key needs `--force` as well, because files for it cannot be decrypted without it. Back up the folder, since it may have the only copy of your keys.
+
+## Keep your private key in a password manager
+
+A private key does not have to be a file on your disk. [credrun](https://github.com/nehemming/credrun) can fetch it from a password manager, such as 1Password, Keeper or Vault, each time you decrypt.
+
+Store the content of `me_private.pem` in your password manager. Then tell credrun where it is, and that cryptically needs it. The address after `--ref` depends on your password manager:
+
+```text
+credrun secret add cryptically-key --ref "op://Private/cryptically/key"
+credrun add cryptically --secret CRYPTICALLY_KEY=cryptically-key
+```
+
+Put `credrun` in front of the command, and leave out `--key`:
+
+```text
+credrun cryptically decrypt notes.txt.encoded
+```
+
+Once this works, and you have a backup, you can delete the file `me_private.pem`.
+
+To keep the key file on the disk, and only its passphrase in the password manager, set `CRYPTICALLY_PASSPHRASE` in the same way:
+
+```text
+credrun add cryptically --secret CRYPTICALLY_PASSPHRASE=cryptically-passphrase
+```
+
+A signing key can come from any variable. Name it with `env:`, so that nothing is signed unless you ask for it:
+
+```text
+credrun add cryptically --secret MY_SIGNING_KEY=cryptically-signing-key
+credrun cryptically encrypt --key anna --sign env:MY_SIGNING_KEY notes.txt
+```
 
 ## Encrypt a file for yourself
 
@@ -560,6 +650,8 @@ cryptically encrypt --key me_public.pem report.txt
 
 | Message | What to do |
 | --- | --- |
+| `no key in the key folder fits this file` | Give the right key with `--key`. If the file was renamed, add `--name` |
+| `other users can change this file` | Run `chmod go-w` on the key folder and the files in it, and check the keys with `key list` |
 | `this is not the right key, or the file was renamed or changed` | Check that the private key matches the public key used to encrypt. If the file was renamed, add `--name` |
 | `this is one part of a split file, so decrypt its manifest instead` | Give the name of the manifest, or name all of the files |
 | `a part of the split file is missing` | Put the missing part in the same directory as the others |

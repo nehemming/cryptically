@@ -62,6 +62,8 @@ func (a *App) keygen(ctx context.Context, args []string) error {
 	file := flags.string("passphrase-file", "p", "protect the private key with the passphrase in a `file`, or - for standard input")
 	signing := flags.bool("signing", "", "make keys for signatures: NAME_signing_private.pem and NAME_signing_public.pem")
 
+	stored := flags.bool("store", "", "put the keys in the key folder, to use them by name")
+
 	names, err := a.parse(flags, args, 1, -1)
 	if err != nil {
 		return err
@@ -95,6 +97,12 @@ func (a *App) keygen(ctx context.Context, args []string) error {
 	}
 
 	defer clear(passphrase)
+
+	if *stored {
+		if names, err = (store{settings.Keys}).places(names); err != nil {
+			return err
+		}
+	}
 
 	for _, name := range names {
 		if err := a.makePair(ctx, name+infix, generate, passphrase); err != nil {
@@ -208,8 +216,23 @@ func (a *App) keyShow(ctx context.Context, args []string) error {
 		return err
 	}
 
+	keys, err := openStore()
+	if err != nil {
+		return err
+	}
+
 	for _, path := range paths {
-		kind, key, err := a.anyKey(ctx, path, *file)
+		// The public key does not need a passphrase, so look for that first.
+		found, err := keys.find(path, "", publicSuffix)
+		if errors.Is(err, errNoStored) {
+			found, err = keys.find(path, "", privateSuffix)
+		}
+
+		if err != nil {
+			return err
+		}
+
+		kind, key, err := a.anyKey(ctx, found, *file)
 		if err != nil {
 			return err
 		}
@@ -230,13 +253,18 @@ func describeKey(key publicKey) string {
 
 // anyKey returns the public part of a key of any kind. It reads the file once, which can be standard input.
 func (a *App) anyKey(ctx context.Context, path, passphraseFile string) (kind string, key publicKey, err error) {
-	data, err := a.readInput(ctx, path, maxKeyFile)
+	data, err := a.readKeyData(ctx, path)
 	if err != nil {
 		return "", nil, err
 	}
 
 	defer clear(data)
 
+	return a.identifyKey(ctx, data, path, passphraseFile)
+}
+
+// identifyKey is like anyKey, for a file that was read already.
+func (a *App) identifyKey(ctx context.Context, data []byte, path, passphraseFile string) (kind string, key publicKey, err error) {
 	if public, failed := cryptically.ParsePublicKey(data); failed == nil {
 		return "public", public, nil
 	}
@@ -280,7 +308,17 @@ func (a *App) keyPublic(ctx context.Context, args []string) error {
 		return err
 	}
 
-	key, err := a.anySecret(ctx, paths[0], *file)
+	keys, err := openStore()
+	if err != nil {
+		return err
+	}
+
+	path, err := keys.find(paths[0], "", privateSuffix)
+	if err != nil {
+		return err
+	}
+
+	key, err := a.anySecret(ctx, path, *file)
 	if err != nil {
 		return err
 	}
@@ -307,9 +345,18 @@ func (a *App) keyPassphrase(ctx context.Context, args []string) error {
 		return err
 	}
 
-	// Replace the file itself, and not a link to it.
-	path, err := filepath.EvalSymlinks(paths[0])
+	keys, err := openStore()
 	if err != nil {
+		return err
+	}
+
+	path, err := keys.find(paths[0], "", privateSuffix)
+	if err != nil {
+		return err
+	}
+
+	// Replace the file itself, and not a link to it.
+	if path, err = filepath.EvalSymlinks(path); err != nil {
 		return fmt.Errorf("find key: %w", err)
 	}
 
@@ -381,7 +428,7 @@ func (a *App) config(_ context.Context, args []string) error {
 		return err
 	}
 
-	a.print(fmt.Sprintf("file       %s\nkeyType    %s\nextension  %s\n", path, settings.KeyType, settings.Extension))
+	a.print(fmt.Sprintf("file       %s\nkeyType    %s\nextension  %s\nkeys       %s\n", path, settings.KeyType, settings.Extension, settings.Keys))
 
 	return nil
 }

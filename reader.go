@@ -25,6 +25,9 @@ type ReaderOptions struct {
 	// Signer is who has to have signed the content. If it is nil, a signature is not checked. As with
 	// everything else about the content, this is known only once Read returns [io.EOF].
 	Signer *VerifyingKey
+	// Known are signers that are checked if there is no Signer. If the content says that it is from one
+	// of them, their signature has to be right. It can be from somebody else, or not signed.
+	Known []*VerifyingKey
 }
 
 // Reader decrypts a stream.
@@ -38,8 +41,9 @@ type Reader struct {
 	limit    int64 // what can still be read, or below zero for no limit
 	err      error
 
-	key     *PrivateKey
-	options ReaderOptions
+	key      *PrivateKey
+	options  ReaderOptions
+	verified bool
 }
 
 // NewReader returns a reader that decrypts another. It reads the start of that, and returns [ErrKey]
@@ -179,8 +183,8 @@ func (r *Reader) FileName() string { return r.fileName }
 func (r *Reader) SHA256() string { return hex.EncodeToString(r.sum.Sum(nil)) }
 
 // Signer returns the fingerprint of whoever the content says has signed it, or "" if it is not signed.
-// It is known only once Read has returned [io.EOF]. Unless [ReaderOptions] had the key of the signer,
-// nothing has checked this, and anyone could have written it.
+// It is known only once Read has returned [io.EOF]. Unless [Reader.Verified] is true, nothing has checked
+// this, and anyone could have written it.
 func (r *Reader) Signer() string {
 	if len(r.tail.held) <= sha256.Size {
 		return ""
@@ -188,6 +192,9 @@ func (r *Reader) Signer() string {
 
 	return showFingerprint(r.tail.held[sha256.Size:][:signerSize])
 }
+
+// Verified reports whether the signature was checked with a key from [ReaderOptions], and is right.
+func (r *Reader) Verified() bool { return r.verified }
 
 // Read returns decrypted content. The error is [io.EOF] only if all of it was there and unchanged.
 func (r *Reader) Read(data []byte) (int, error) {
@@ -235,7 +242,7 @@ func (r *Reader) finish() error {
 		return ErrDamaged
 	}
 
-	if signer := r.options.Signer; signer != nil && !r.manifest {
+	if signer := r.signer(); signer != nil && !r.manifest {
 		who, signature := r.tail.held[sha256.Size:][:signerSize], r.tail.held[sha256.Size+signerSize:]
 		if !bytes.Equal(who, signer.digest()) {
 			return fmt.Errorf("%w: it says that it is from %s", ErrSignature, showFingerprint(who))
@@ -244,9 +251,26 @@ func (r *Reader) finish() error {
 		if !signer.verify(signedMessage(who, r.key.public, r.options.BoundName, r.fileName, sum), signature) {
 			return ErrSignature
 		}
+
+		r.verified = true
 	}
 
 	return io.EOF
+}
+
+// signer returns the key to check the signature with, or nil.
+func (r *Reader) signer() *VerifyingKey {
+	if r.options.Signer != nil || len(r.tail.held) <= sha256.Size {
+		return r.options.Signer
+	}
+
+	for _, known := range r.options.Known {
+		if bytes.Equal(r.tail.held[sha256.Size:][:signerSize], known.digest()) {
+			return known
+		}
+	}
+
+	return nil
 }
 
 // tailReader returns everything except the checksum and signature at the end, which it holds back.

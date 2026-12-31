@@ -31,8 +31,11 @@ func commands() []command {
 	return []command{
 		{name: "keygen", args: "NAME...", about: "make a key pair: NAME_private.pem and NAME_public.pem", run: (*App).keygen},
 		{name: "encrypt", args: "--key PUBLIC FILE...", about: "encrypt files with a public key", run: (*App).encrypt},
-		{name: "decrypt", args: "--key PRIVATE FILE...", about: "decrypt files, and join those that were split", run: (*App).decrypt},
-		{name: "key", about: "look at keys, and change their passphrase", parts: []command{
+		{name: "decrypt", args: "[--key PRIVATE] FILE...", about: "decrypt files, and join those that were split", run: (*App).decrypt},
+		{name: "key", about: "look at keys, and keep them in the key folder", parts: []command{
+			{name: "add", args: "FILE...", about: "copy keys into the key folder, to use them by name", run: (*App).keyAdd},
+			{name: "list", about: "list the keys in the key folder", run: (*App).keyList},
+			{name: "remove", args: "NAME...", about: "delete keys from the key folder", run: (*App).keyRemove},
 			{name: "show", args: "FILE...", about: "show the type and the fingerprint of keys", run: (*App).keyShow},
 			{name: "public", args: "FILE", about: "print the public key that belongs to a private key", run: (*App).keyPublic},
 			{name: "passphrase", args: "FILE", about: "change the passphrase of a private key", run: (*App).keyPassphrase},

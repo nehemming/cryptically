@@ -4,6 +4,8 @@ Options are in the POSIX and GNU style. One dash is for letters, which can be to
 
 Commands that take several files also accept patterns such as `*.txt`, in every shell and on Windows.
 
+Where a key is needed, give the path of its file, its name in the [key folder](configuration.md#the-key-folder), `-` for standard input, or `env:NAME` for an environment variable that contains the key.
+
 Sizes are in bytes, or end in `K`, `M` or `G` for multiples of 1024.
 
 No command replaces a file unless you use `--force`, and `keygen` never does. Ctrl-C stops any command. It leaves no unfinished files.
@@ -39,6 +41,7 @@ With `--signing`, it makes `NAME_signing_private.pem` and `NAME_signing_public.p
 | `--signing` | Make keys for signatures. They have one type, so this is not used with `--type` |
 | `--passphrase` | Protect the private key with a passphrase. It comes from `CRYPTICALLY_PASSPHRASE` if that is set. Otherwise, the command asks for it |
 | `-p`, `--passphrase-file FILE` | Protect the private key with the passphrase in this file |
+| `--store` | Put the keys in the [key folder](configuration.md#the-key-folder), to use them by name |
 
 ## cryptically encrypt
 
@@ -68,11 +71,15 @@ Without `--random`, the parts are `notes.txt-001.encoded`, `notes.txt-002.encode
 
 ## cryptically decrypt
 
-`cryptically decrypt --key PRIVATE FILE...`
+`cryptically decrypt [--key PRIVATE] FILE...`
 
 Decrypts each file, gives it its original name, and prints its checksum. For a split file, give it the manifest, or any numbered part. All of the parts have to be in the same directory. `decrypt *.encoded` works too.
 
 It also reads files that `gocrypt` made.
+
+Without `--key`, it uses `CRYPTICALLY_KEY` if that is set, or else finds the key in the [key folder](configuration.md#the-key-folder) that fits. Keys with a passphrase are tried last.
+
+If a file is signed, and the key folder has the public key of the signer, the signature is checked and their name is shown. A wrong signature is an error. A file that is not signed, or is from an unknown signer, is still decrypted, and the output says so. Use `--signer` to refuse those.
 
 | Option | |
 | --- | --- |
@@ -85,6 +92,33 @@ It also reads files that `gocrypt` made.
 | `-c`, `--stdout` | Write the content to standard output. If the exit code is not 0, do not use what it wrote, because the end could be missing |
 | `--max-size SIZE` | The most that a compressed file can expand to. The default is `10G` |
 | `-f`, `--force` | Replace files that are already there, but never your key or the encrypted files |
+
+## cryptically key add
+
+`cryptically key add FILE...`
+
+Copies keys of any kind into the [key folder](configuration.md#the-key-folder), and shows their fingerprints. `anna_public.pem` gets the name `anna`. With a private key, its public key is added too, and the passphrase stays as it is. A key in the folder is never replaced.
+
+| Option | |
+| --- | --- |
+| `-n`, `--name NAME` | The name for the key. Needed for standard input or `env:VARIABLE` |
+| `-p`, `--passphrase-file FILE` | Read the passphrase of a private key from a file |
+
+## cryptically key list
+
+`cryptically key list`
+
+Lists the keys in the key folder with their types and fingerprints. It never asks for a passphrase.
+
+## cryptically key remove
+
+`cryptically key remove NAME...`
+
+Deletes keys from the key folder. Signing keys have names such as `me_signing`.
+
+| Option | |
+| --- | --- |
+| `-f`, `--force` | Remove private keys too. Without a copy, files for them can never be decrypted |
 
 ## cryptically key show
 

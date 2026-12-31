@@ -160,7 +160,7 @@ func (f readerFunc) Read(data []byte) (int, error) { return f(data) }
 
 // publicKey reads a public key file.
 func (a *App) publicKey(ctx context.Context, path string) (*cryptically.PublicKey, error) {
-	data, err := a.readInput(ctx, path, maxKeyFile)
+	data, err := a.readKeyData(ctx, path)
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +175,7 @@ func (a *App) publicKey(ctx context.Context, path string) (*cryptically.PublicKe
 
 // verifyingKey reads a public key file for signatures.
 func (a *App) verifyingKey(ctx context.Context, path string) (*cryptically.VerifyingKey, error) {
-	data, err := a.readInput(ctx, path, maxKeyFile)
+	data, err := a.readKeyData(ctx, path)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +201,7 @@ func (a *App) signingKey(ctx context.Context, path, passphraseFile string) (*cry
 func readKey[Key any](
 	ctx context.Context, a *App, path, passphraseFile string, parse func(data, passphrase []byte) (Key, error),
 ) (Key, error) {
-	data, err := a.readInput(ctx, path, maxKeyFile)
+	data, err := a.readKeyData(ctx, path)
 	if err != nil {
 		var none Key
 
@@ -219,10 +219,7 @@ func openKey[Key any](
 ) (Key, error) {
 	var none Key
 
-	// Windows does not say in the mode who can read a file.
-	if info, failed := os.Stat(path); failed == nil && runtime.GOOS != "windows" && info.Mode().IsRegular() && info.Mode().Perm()&0o077 != 0 {
-		a.warn("warning: other users can read " + oneLine(path) + " (use: chmod 600)")
-	}
+	a.warnReadable(path)
 
 	key, err := parse(data, nil)
 	if errors.Is(err, cryptically.ErrPassphraseRequired) {
@@ -241,4 +238,12 @@ func openKey[Key any](
 	}
 
 	return key, nil
+}
+
+// warnReadable warns about a private key that other users can read.
+func (a *App) warnReadable(path string) {
+	// Windows does not say in the mode who can read a file.
+	if info, err := os.Stat(path); err == nil && runtime.GOOS != "windows" && info.Mode().IsRegular() && info.Mode().Perm()&0o077 != 0 {
+		a.warn("warning: other users can read " + oneLine(path) + " (use: chmod 600)")
+	}
 }

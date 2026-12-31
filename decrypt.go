@@ -37,6 +37,8 @@ type DecryptOptions struct {
 	// Signer is who has to have signed the file. If it is nil, a signature is not checked. So that a
 	// key which failed to load is not taken for that, look at Decrypted.Verified too.
 	Signer *VerifyingKey
+	// Known are signers that are checked if there is no Signer, as in [ReaderOptions].
+	Known []*VerifyingKey
 	// Overwrite replaces a file that is already there, but never one of the encrypted files.
 	Overwrite bool
 	// Keep are more files that must not be replaced, such as the one with the private key.
@@ -58,7 +60,7 @@ type Decrypted struct {
 	// Signer is the fingerprint of whoever the file says has signed it, or "" if it is not signed. It
 	// is certain only if Verified is set. Otherwise, anyone could have written it.
 	Signer string
-	// Verified says that the signer in the options signed the file for this key and name.
+	// Verified says that a signer in the options signed the file for this key and name.
 	Verified bool
 	// Old says that gocrypt made the file.
 	Old bool
@@ -142,7 +144,7 @@ func decryptFile(ctx context.Context, path string, key *PrivateKey, options Decr
 		from = parts
 	}
 
-	reader, err := newReader(from, key, ReaderOptions{BoundName: boundName, MaxExpanded: options.MaxExpanded, Signer: options.Signer})
+	reader, err := newReader(from, key, ReaderOptions{BoundName: boundName, MaxExpanded: options.MaxExpanded, Signer: options.Signer, Known: options.Known})
 	if err != nil {
 		return Decrypted{}, err
 	}
@@ -248,7 +250,7 @@ func decryptParts(ctx context.Context, path string, list manifest, key *PrivateK
 	parts := &partReader{paths: files}
 	defer parts.close()
 
-	reader, err := NewReader(parts, key, ReaderOptions{BoundName: list.BoundName, MaxExpanded: options.MaxExpanded, Signer: options.Signer})
+	reader, err := NewReader(parts, key, ReaderOptions{BoundName: list.BoundName, MaxExpanded: options.MaxExpanded, Signer: options.Signer, Known: options.Known})
 	if err != nil {
 		return Decrypted{}, err
 	}
@@ -395,7 +397,7 @@ func save(ctx context.Context, from checkedReader, result Decrypted, options Dec
 		}
 
 		result.SHA256, result.Signer = from.SHA256(), from.Signer()
-		result.Verified = options.Signer != nil
+		result.Verified = from.Verified()
 
 		return result, nil
 	}
@@ -426,7 +428,7 @@ func save(ctx context.Context, from checkedReader, result Decrypted, options Dec
 	}
 
 	result.Path, result.SHA256, result.Signer = group.Path(name), from.SHA256(), from.Signer()
-	result.Verified = options.Signer != nil
+	result.Verified = from.Verified()
 
 	return result, wrap("decrypt", group.Commit())
 }
@@ -468,4 +470,5 @@ type checkedReader interface {
 	io.Reader
 	SHA256() string
 	Signer() string
+	Verified() bool
 }

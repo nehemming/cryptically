@@ -82,6 +82,9 @@ func (r *oldReader) SHA256() string { return hex.EncodeToString(r.sum[:]) }
 // Signer returns nothing, because gocrypt had no signatures.
 func (r *oldReader) Signer() string { return "" }
 
+// Verified returns false for the same reason.
+func (r *oldReader) Verified() bool { return false }
+
 func openOld(data []byte, key *PrivateKey, boundName string) (name string, content []byte, encrypted bool, err error) {
 	blocks := map[string][]byte{}
 

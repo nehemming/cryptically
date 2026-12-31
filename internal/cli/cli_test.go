@@ -35,7 +35,7 @@ func start(t *testing.T) *program {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(t.TempDir(), "state"))
 
-	for _, name := range []string{"CRYPTICALLY_CONFIG", "CRYPTICALLY_KEY_TYPE", "CRYPTICALLY_EXTENSION", "CRYPTICALLY_PASSPHRASE"} {
+	for _, name := range []string{"CRYPTICALLY_CONFIG", "CRYPTICALLY_KEY_TYPE", "CRYPTICALLY_EXTENSION", "CRYPTICALLY_PASSPHRASE", "CRYPTICALLY_KEYS", "CRYPTICALLY_KEY"} {
 		t.Setenv(name, "")
 	}
 

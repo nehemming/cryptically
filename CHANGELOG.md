@@ -13,6 +13,8 @@ One program, `cryptically`, replaces `gocrypt` and `gokeygen`, and the package `
 - Splitting, with an encrypted manifest for parts with random names.
 - Optional signatures, with Ed25519 and ML-DSA-65 together. `keygen --signing`, `encrypt --sign` and `decrypt --signer`.
 - Compression, and text files.
+- A key folder, to use keys by name, with `key add`, `key list`, `key remove` and `keygen --store`. `decrypt` finds the key that fits, and shows the name of a known signer.
+- Keys from environment variables, with `CRYPTICALLY_KEY` or `env:NAME`, so that credrun can supply them from a password manager.
 - Patterns such as `*.txt` in place of a list of files, also on Windows.
 - QR code images of encrypted files. `qr join` rebuilds the file from the images, or from the text that a QR code reader found. It does not read photos.
 - One series of QR codes for a split file, which starts with the manifest.

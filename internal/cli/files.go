@@ -39,11 +39,11 @@ func (a *App) encrypt(ctx context.Context, args []string) error {
 	var options cryptically.EncryptOptions
 
 	flags := newFlags("encrypt")
-	keyFile := flags.string("key", "k", "the public key `file` of the receiver")
+	keyFile := flags.string("key", "k", "the public key of the receiver: a `file`, or its name in the key folder")
 	output := flags.string("output", "o", "the `directory` for the encrypted files (default: the current one)")
 	extension := flags.string("extension", "e", "what the names of encrypted files end with, as `text` (default: .encoded)")
 	split := flags.string("split", "s", "split into files of at most this `size`, such as 500K or 10M")
-	signFile := flags.string("sign", "", "sign with this private key `file`, to prove that the files are from you")
+	signFile := flags.string("sign", "", "sign with this private key, to prove that the files are from you: a `file`, or its name in the key folder")
 	passphraseFile := flags.string("passphrase-file", "p", "read the passphrase of the signing key from a `file`, or - for standard input")
 	flags.BoolVar(&options.Random, "random", false, "use random names, which are then needed to decrypt")
 	flags.shorten("random", "r")
@@ -77,16 +77,12 @@ func (a *App) encrypt(ctx context.Context, args []string) error {
 		}
 	}
 
-	key, err := a.publicKey(ctx, *keyFile)
+	key, signer, err := a.encryptKeys(ctx, store{settings.Keys}, *keyFile, *signFile, *passphraseFile)
 	if err != nil {
 		return err
 	}
 
-	if *signFile != "" {
-		if options.Signer, err = a.signingKey(ctx, *signFile, *passphraseFile); err != nil {
-			return err
-		}
-	}
+	options.Signer = signer
 
 	for _, file := range files {
 		if err := a.encryptOne(ctx, file, key, options); err != nil {
@@ -95,6 +91,27 @@ func (a *App) encrypt(ctx context.Context, args []string) error {
 	}
 
 	return nil
+}
+
+// encryptKeys reads the key of the receiver, and the key to sign with if there is one.
+func (a *App) encryptKeys(ctx context.Context, keys store, keyFile, signFile, passphraseFile string) (*cryptically.PublicKey, *cryptically.SigningKey, error) {
+	keyFile, err := keys.find(keyFile, "", publicSuffix)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if signFile, err = keys.find(signFile, signingInfix, privateSuffix); err != nil {
+		return nil, nil, err
+	}
+
+	key, err := a.publicKey(ctx, keyFile)
+	if err != nil || signFile == "" {
+		return key, nil, err
+	}
+
+	signer, err := a.signingKey(ctx, signFile, passphraseFile)
+
+	return key, signer, err
 }
 
 func checkEncrypt(files []string, keyFile, signFile, passphraseFile string) error {
@@ -148,14 +165,14 @@ func (a *App) decrypt(ctx context.Context, args []string) error {
 	var options cryptically.DecryptOptions
 
 	flags := newFlags("decrypt")
-	keyFile := flags.string("key", "k", "your private key `file`")
+	keyFile := flags.string("key", "k", "your private key: a `file`, or its name in the key folder (default: the key there that fits)")
 	passphraseFile := passphraseFlag(flags)
 	flags.StringVar(&options.Directory, "output", "", "the `directory` for the decrypted files (default: the current one)")
 	flags.shorten("output", "o")
 	flags.StringVar(&options.BoundName, "name", "", "the `name` that the encrypted file had, if it was renamed")
 	flags.shorten("name", "n")
 	flags.StringVar(&options.FileName, "as", "", "the `name` for the decrypted file, in place of its original name")
-	signerFile := flags.string("signer", "", "the public key `file` of who has to have signed this, or it fails")
+	signerFile := flags.string("signer", "", "the public key of who has to have signed this, or it fails: a `file`, or its name in the key folder")
 	limit := flags.string("max-size", "", "the most that a compressed file can expand to, as a `size` (default: "+defaultMaxSize+")")
 	toStdout := flags.bool("stdout", "c", "write the content to standard output, not to a file")
 	flags.BoolVar(&options.Overwrite, "force", false, "replace files that are already there")
@@ -178,24 +195,62 @@ func (a *App) decrypt(ctx context.Context, args []string) error {
 		options.Output = a.Stdout
 	}
 
+	keys, err := openStore()
+	if err != nil {
+		return err
+	}
+
+	if *keyFile, err = keys.find(decryptKey(*keyFile), "", privateSuffix); err != nil {
+		return err
+	}
+
+	if *signerFile, err = keys.find(*signerFile, signingInfix, publicSuffix); err != nil {
+		return err
+	}
+
+	known, names := a.signers(ctx, keys)
+	options.Known = known
+
 	if *signerFile != "" {
 		if options.Signer, err = a.verifyingKey(ctx, *signerFile); err != nil {
 			return err
 		}
 	}
 
-	// Without a key, this can still open what gocrypt made without one.
-	var key *cryptically.PrivateKey
-	if *keyFile != "" {
-		if key, err = a.privateKey(ctx, *keyFile, *passphraseFile); err != nil {
-			return err
-		}
+	open, err := a.opener(ctx, keys, *keyFile, *passphraseFile)
+	if err != nil {
+		return err
 	}
 
 	// The sender chose the names of the files, so one could be the name of your key.
-	options.Keep = []string{*keyFile, *passphraseFile, *signerFile}
+	options.Keep = append(keys.files(), *keyFile, *passphraseFile, *signerFile)
 
-	return a.decryptAll(ctx, files, key, options)
+	return a.decryptAll(ctx, files, open, names, options)
+}
+
+// opener decrypts a file, and returns the name of the key if it was found in the key folder.
+type opener func(ctx context.Context, file string, options cryptically.DecryptOptions) (cryptically.Decrypted, string, error)
+
+func (a *App) opener(ctx context.Context, keys store, keyFile, passphraseFile string) (opener, error) {
+	if keyFile == "" {
+		ring, err := a.keyring(ctx, keys, passphraseFile)
+		if err != nil {
+			return nil, err
+		}
+
+		return ring.decrypt, nil
+	}
+
+	key, err := a.privateKey(ctx, keyFile, passphraseFile)
+	if err != nil {
+		return nil, err
+	}
+
+	return func(ctx context.Context, file string, options cryptically.DecryptOptions) (cryptically.Decrypted, string, error) {
+		result, err := decryptFile(ctx, file, key, options)
+
+		return result, "", err
+	}, nil
 }
 
 // decryptFile accepts a name with its extension too. Nothing says whether it has one, so this tries both.
@@ -210,8 +265,9 @@ func decryptFile(ctx context.Context, file string, key *cryptically.PrivateKey, 
 	return result, err
 }
 
-// decryptAll decrypts files, which can be all of the parts of split files in any order.
-func (a *App) decryptAll(ctx context.Context, files []string, key *cryptically.PrivateKey, options cryptically.DecryptOptions) error {
+// decryptAll decrypts files, which can be all of the parts of split files in any order. The names are
+// those of the signers in the key folder.
+func (a *App) decryptAll(ctx context.Context, files []string, open opener, names map[string]string, options cryptically.DecryptOptions) error {
 	used := map[string]bool{}
 
 	var parts []string
@@ -221,7 +277,7 @@ func (a *App) decryptAll(ctx context.Context, files []string, key *cryptically.P
 			continue
 		}
 
-		result, err := decryptFile(ctx, file, key, options)
+		result, keyName, err := open(ctx, file, options)
 		if errors.Is(err, cryptically.ErrPart) {
 			// Its manifest could be one of the others.
 			parts = append(parts, file)
@@ -230,10 +286,6 @@ func (a *App) decryptAll(ctx context.Context, files []string, key *cryptically.P
 		}
 
 		if err != nil {
-			if key == nil && errors.Is(err, cryptically.ErrKey) {
-				err = fmt.Errorf("%w: %w", ErrUsage, errNoKey)
-			}
-
 			if errors.Is(err, cryptically.ErrFileName) {
 				err = fmt.Errorf("%w (choose another name with --as)", err)
 			}
@@ -245,7 +297,7 @@ func (a *App) decryptAll(ctx context.Context, files []string, key *cryptically.P
 			used[filepath.Clean(path)] = true
 		}
 
-		a.showDecrypted(file, result)
+		a.showDecrypted(file, keyName, names, result)
 	}
 
 	for _, file := range parts {
@@ -257,12 +309,23 @@ func (a *App) decryptAll(ctx context.Context, files []string, key *cryptically.P
 	return nil
 }
 
-func (a *App) showDecrypted(file string, result cryptically.Decrypted) {
+func (a *App) showDecrypted(file, keyName string, names map[string]string, result cryptically.Decrypted) {
 	file = oneLine(file)
 	text := file + "\n  sha256    " + result.SHA256
 
+	if keyName != "" {
+		text += "\n  key       " + oneLine(keyName)
+	}
+
 	if result.Verified {
-		text += "\n  signed by " + result.Signer + " (checked)"
+		who := result.Signer
+		if name, found := names[who]; found {
+			who = oneLine(name) + ", " + who
+		}
+
+		text += "\n  signed by " + who + " (checked)"
+	} else if result.Signer == "" && len(names) > 0 {
+		text += "\n  not signed"
 	}
 
 	if result.Path != "" {
@@ -272,7 +335,7 @@ func (a *App) showDecrypted(file string, result cryptically.Decrypted) {
 	}
 
 	if result.Signer != "" && !result.Verified {
-		a.warn("note: " + file + " says that it is signed by " + result.Signer + ", and this was not checked (use --signer)")
+		a.warn("note: " + file + " says that it is signed by " + result.Signer + ", and this was not checked (use --signer, or key add)")
 	}
 
 	if result.Unencrypted {

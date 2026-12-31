@@ -79,6 +79,15 @@ Without `--signer`, `decrypt` says which fingerprint a signed file has in it, an
 
 cryptically reads what gocrypt made, and does not write it. That format is weaker: its random names have only 48 bits, and it can hold a file that is not encrypted. If you give a key, such a file is refused, because it could have replaced an encrypted one. Encrypt old files again when you can.
 
+## The key folder
+
+- A name is looked up in the key folder before the current directory, so a file that somebody puts beside your files cannot take the place of a stored key.
+- Stored keys are not used if other users can change them or the folder.
+- `key add` and `keygen` never replace a key, and `decrypt` never writes over one in the folder. `key remove` needs `--force` for a private key.
+- Adding a public key does not show whose it is. Compare its fingerprint with the owner first.
+- Signing always needs `--sign`. A stored key, or a key in a variable, never signs anything by itself.
+- A key in an environment variable can be read by other programs that run as you, while cryptically runs. The same is true for a key file without a passphrase.
+
 ## Is this copy the real one?
 
 `cryptically version` prints the version, the commit and the checksum of the program that is running.

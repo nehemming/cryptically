@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 
 	"github.com/nehemming/cryptically"
 	"github.com/nehemming/cryptically/internal/paths"
@@ -21,6 +22,7 @@ const (
 	PathVariable      = "CRYPTICALLY_CONFIG"
 	KeyTypeVariable   = "CRYPTICALLY_KEY_TYPE"
 	ExtensionVariable = "CRYPTICALLY_EXTENSION"
+	KeysVariable      = "CRYPTICALLY_KEYS"
 )
 
 // ErrConfig reports a mistake in the configuration file.
@@ -32,6 +34,8 @@ type Config struct {
 	KeyType string `json:"keyType,omitempty"`
 	// Extension is what the names of encrypted files end with.
 	Extension string `json:"extension,omitempty"`
+	// Keys is the path of the key folder.
+	Keys string `json:"keys,omitempty"`
 }
 
 // Path returns where the configuration file is, or would be.
@@ -71,13 +75,24 @@ func Load() (Config, error) {
 		}
 	}
 
+	keys, err := paths.Config("keys")
+	if err != nil {
+		return Config{}, fmt.Errorf("find key folder: %w", err)
+	}
+
 	found := Config{
 		KeyType:   cmp.Or(os.Getenv(KeyTypeVariable), file.KeyType, cryptically.PostQuantum.String()),
 		Extension: cmp.Or(os.Getenv(ExtensionVariable), file.Extension, cryptically.DefaultExtension),
+		Keys:      cmp.Or(os.Getenv(KeysVariable), file.Keys, keys),
 	}
 
 	if _, err := cryptically.ParseKeyType(found.KeyType); err != nil {
 		return Config{}, fmt.Errorf("configuration: %w", err)
+	}
+
+	// Otherwise, this would be another folder in each directory.
+	if !filepath.IsAbs(found.Keys) {
+		return Config{}, fmt.Errorf("%w: the path of the key folder has to be complete: %s", ErrConfig, found.Keys)
 	}
 
 	return found, nil

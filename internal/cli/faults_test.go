@@ -136,6 +136,220 @@ func TestQRManifest(t *testing.T) {
 	}
 }
 
+// TestKeyFolder uses keys by name, and finds the one that fits.
+func TestKeyFolder(t *testing.T) {
+	p := start(t)
+	folder := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "cryptically", "keys")
+
+	if got := p.run(0, "key", "list"); !strings.Contains(got, "no keys") || !strings.Contains(got, folder) {
+		t.Errorf("got %s", got)
+	}
+
+	p.write("a.txt", "content")
+	p.write("pass", "four quiet green lamps")
+	p.run(0, "keygen", "--store", "me", "other")
+	p.run(0, "keygen", "--store", "--passphrase-file", "pass", "locked")
+	p.run(2, "keygen", "--type", "none", "--store", "x")
+	p.run(1, "keygen", "--store", "../x")
+	p.run(0, "keygen", "anna")
+	p.run(0, "keygen", "--signing", "anna", "eve")
+
+	// The private key is first, and has the public one with it.
+	p.run(0, "key", "add", "anna_*.pem", "eve_signing_public.pem")
+	p.run(1, "key", "add", "anna_private.pem")
+	p.wantError("already exists")
+	p.run(1, "key", "add", "--name", "me", "anna_public.pem")
+	p.wantError("another key with this name")
+	p.run(2, "key", "add", "--name", "x", "anna_public.pem", "anna_private.pem")
+	p.run(1, "key", "add", "a.txt")
+	p.run(1, "key", "add", "none")
+	p.run(1, "key", "add", "--name", ".x", "anna_public.pem")
+
+	list := p.run(0, "key", "list")
+	for _, want := range []string{
+		`anna +private, public +pq +SHA256`, `anna_signing +private, public +signing +SHA256`,
+		`eve_signing +public +signing`, `locked +private \(passphrase\), public +pq +SHA256`,
+	} {
+		if !regexp.MustCompile(want).MatchString(list) {
+			t.Errorf("the list does not have %q:\n%s", want, list)
+		}
+	}
+
+	for _, name := range []string{"me", "other", "anna"} {
+		p.run(0, "encrypt", "-f", "-k", name, "a.txt")
+
+		if got := p.run(0, "decrypt", "-f", "a.txt.encoded"); !strings.Contains(got, "key       "+name+"\n") || !strings.Contains(got, "not signed") {
+			t.Errorf("%s: got %s", name, got)
+		}
+	}
+
+	// It asks only for a file that needs the locked key, and once for all of the files.
+	p.run(0, "encrypt", "-f", "-k", "locked", "a.txt")
+	p.write("b.txt", "more")
+	p.run(0, "encrypt", "-f", "-k", "locked", "b.txt")
+	p.run(1, "decrypt", "-f", "a.txt.encoded")
+
+	p.answers = []string{"four quiet green lamps"}
+	p.run(0, "decrypt", "-f", "a.txt.encoded", "b.txt.encoded")
+
+	p.answers = []string{"not this passphrase"}
+	p.run(1, "decrypt", "-f", "a.txt.encoded")
+	p.wantError("no key in the key folder fits")
+
+	p.app.Stdin = strings.NewReader("four quiet green lamps\n")
+	p.run(0, "decrypt", "-f", "-p", "-", "a.txt.encoded")
+
+	// Names work for the other commands.
+	if got := p.run(0, "key", "show", "me", "anna_signing"); strings.Count(got, "SHA256") != 2 {
+		t.Errorf("got %s", got)
+	}
+
+	if got := p.run(0, "key", "public", "anna_signing"); got != p.read("anna_signing_public.pem") {
+		t.Errorf("got %s", got)
+	}
+
+	p.run(0, "key", "passphrase", "-p", "pass", "--no-passphrase", "locked")
+	p.run(0, "decrypt", "-f", "a.txt.encoded")
+
+	p.run(1, "encrypt", "-k", "nobody", "a.txt")
+	p.wantError("the key folder has no nobody_public.pem")
+	p.run(1, "encrypt", "-k", "me", "--sign", "nobody", "a.txt")
+	p.run(1, "decrypt", "-k", "nobody", "a.txt.encoded")
+	p.run(1, "decrypt", "--signer", "nobody", "a.txt.encoded")
+	p.run(1, "key", "show", "nobody")
+	p.run(1, "key", "public", "nobody")
+	p.run(1, "key", "passphrase", "nobody")
+
+	// A file in the current directory cannot take the place of a stored key.
+	p.write("me", p.read("anna_public.pem"))
+	p.run(0, "encrypt", "-f", "-k", "me", "a.txt")
+
+	if got := p.run(0, "decrypt", "-f", "a.txt.encoded"); !strings.Contains(got, "key       me\n") {
+		t.Errorf("got %s", got)
+	}
+
+	// Decrypting never replaces a stored key.
+	p.write("me_private.pem", "not a key")
+	p.run(0, "encrypt", "-k", "me", "me_private.pem")
+	p.run(1, "decrypt", "-f", "-o", folder, "me_private.pem.encoded")
+	p.wantError("in use")
+
+	p.run(1, "key", "remove", "eve_signing", "me")
+	p.wantError("--force")
+	p.run(1, "key", "remove", "nobody")
+	p.run(1, "key", "remove", "../me")
+
+	if got := p.run(0, "key", "remove", "--force", "me", "eve_signing"); strings.Count(got, "removed") != 3 {
+		t.Errorf("got %s", got)
+	}
+
+	p.run(1, "decrypt", "-f", "a.txt.encoded")
+	p.wantError("no key in the key folder fits")
+
+	t.Setenv("CRYPTICALLY_KEYS", "relative")
+	p.run(1, "key", "list")
+	p.run(1, "decrypt", "a.txt.encoded")
+}
+
+// TestKnownSigner checks a signature without --signer.
+func TestKnownSigner(t *testing.T) {
+	p := start(t)
+	p.write("a.txt", "content")
+	p.run(0, "keygen", "--store", "me")
+	p.run(0, "keygen", "--signing", "anna", "eve")
+	p.run(0, "key", "add", "anna_signing_public.pem")
+	p.run(0, "encrypt", "-k", "me", "--sign", "anna_signing_private.pem", "a.txt")
+
+	if got := p.run(0, "decrypt", "-f", "a.txt.encoded"); !strings.Contains(got, "signed by anna, SHA256:") {
+		t.Errorf("got %s", got)
+	}
+
+	p.run(0, "decrypt", "-f", "--signer", "anna", "a.txt.encoded")
+	p.run(0, "encrypt", "-f", "-k", "me", "--sign", "eve_signing_private.pem", "a.txt")
+
+	if got := p.run(0, "decrypt", "-f", "a.txt.encoded"); strings.Contains(got, "signed") {
+		t.Errorf("got %s", got)
+	}
+
+	p.wantError("was not checked")
+	p.run(1, "decrypt", "-f", "--signer", "anna", "a.txt.encoded")
+
+	// A damaged key is a warning, because nobody asked for it.
+	p.write(filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "cryptically", "keys", "bad_signing_public.pem"), "x")
+	p.write(filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "cryptically", "keys", "bad_private.pem"), "x")
+	p.run(0, "decrypt", "-f", "a.txt.encoded")
+	p.wantError("not used")
+
+	if got := p.run(0, "key", "list"); !strings.Contains(got, "private (damaged)") || !strings.Contains(got, "public (damaged)") {
+		t.Errorf("got %s", got)
+	}
+}
+
+// TestSharedKeyFolder has a folder in which somebody else could put their own key.
+func TestSharedKeyFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("it has no such permissions")
+	}
+
+	p := start(t)
+	folder := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "cryptically", "keys")
+	p.write("a.txt", "content")
+	p.run(0, "keygen", "--store", "me")
+
+	if err := os.Chmod(folder, 0o777); err != nil {
+		t.Fatal(err)
+	}
+
+	p.run(1, "encrypt", "-k", "me", "a.txt")
+	p.wantError("other users can change")
+	p.run(1, "keygen", "--store", "other")
+	p.run(0, "encrypt", "-k", filepath.Join(folder, "me_public.pem"), "a.txt") // the user chose the file
+	p.run(2, "decrypt", "-f", "a.txt.encoded")
+	p.wantError("not used")
+}
+
+// TestKeyFromVariable is how credrun gives keys from a password manager.
+func TestKeyFromVariable(t *testing.T) {
+	p := start(t)
+	p.write("a.txt", "content")
+	p.write("pass", "four quiet green lamps")
+	p.run(0, "keygen", "me")
+	p.run(0, "keygen", "-p", "pass", "locked")
+	p.run(0, "keygen", "--signing", "me")
+	p.run(0, "encrypt", "-k", "me_public.pem", "a.txt")
+
+	key := p.read("me_private.pem")
+	for name, value := range map[string]string{
+		"as it is": key, "spaces": strings.ReplaceAll(key, "\n", " "), "escaped": strings.ReplaceAll(key, "\n", `\n`),
+		"nothing": strings.ReplaceAll(key, "\n", ""),
+	} {
+		t.Setenv("CRYPTICALLY_KEY", value)
+
+		if code := p.app.Run(p.Context(), []string{"decrypt", "-f", "a.txt.encoded"}); code != 0 {
+			t.Errorf("%s: got exit code %d: %s", name, code, p.err.String())
+		}
+	}
+
+	// An option wins over the variable.
+	p.run(1, "decrypt", "-f", "-k", "locked_private.pem", "-p", "pass", "a.txt.encoded")
+	t.Setenv("CRYPTICALLY_KEY", "nonsense")
+	p.run(1, "decrypt", "-f", "a.txt.encoded")
+
+	t.Setenv("LOCKED", p.read("locked_private.pem"))
+	t.Setenv("CRYPTICALLY_PASSPHRASE", "four quiet green lamps")
+	p.run(0, "encrypt", "-f", "-k", "locked_public.pem", "a.txt")
+	p.run(0, "decrypt", "-f", "-k", "env:LOCKED", "a.txt.encoded")
+	p.run(1, "decrypt", "-f", "-k", "env:NOT_THERE", "a.txt.encoded")
+	p.wantError("NOT_THERE")
+
+	t.Setenv("SIGN", p.read("me_signing_private.pem"))
+	p.run(0, "encrypt", "-f", "-k", "locked_public.pem", "--sign", "env:SIGN", "a.txt")
+	p.run(0, "decrypt", "-f", "-k", "env:LOCKED", "--signer", "me_signing_public.pem", "a.txt.encoded")
+	p.run(2, "key", "add", "env:SIGN")
+	p.run(0, "key", "add", "-n", "me", "env:SIGN")
+	p.run(0, "encrypt", "-f", "-k", "locked_public.pem", "--sign", "me", "a.txt")
+}
+
 // TestPatterns gives patterns that the shell did not replace, as on Windows.
 func TestPatterns(t *testing.T) {
 	p := start(t)

@@ -80,6 +80,31 @@ The decrypted `notes.txt` is saved in the current directory. An existing file wi
 
 The [cookbook](docs/cookbook.md) has examples for many more tasks.
 
+## Keep keys in one place
+
+Keys can be kept in a key folder, `~/.config/cryptically/keys`, and used by name. This is optional. Create your own key there, and add the public keys that other people give you:
+
+```bash
+cryptically keygen --store me
+cryptically key add anna_public.pem
+```
+
+Encrypt with a name instead of a path:
+
+```bash
+cryptically encrypt --key anna notes.txt
+```
+
+Decrypt without naming a key. The one that fits is found for you:
+
+```bash
+cryptically decrypt report.txt.encoded
+```
+
+`cryptically key list` shows what is in the folder, and `cryptically key remove anna` deletes a key from it.
+
+A private key or its passphrase can also come from a password manager, through [credrun](https://github.com/nehemming/credrun). The [cookbook](docs/cookbook.md#keep-your-private-key-in-a-password-manager) shows how.
+
 ## File names
 
 The name of an encrypted file is part of its encryption, so decryption fails if the file has been renamed. When that happens, supply the original name:

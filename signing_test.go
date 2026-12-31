@@ -178,13 +178,22 @@ func TestForgedSignatures(t *testing.T) {
 	} {
 		file := forged(t, test.to.Public(), test.boundName, test.fileName, test.text, test.end)
 
-		reader, err := NewReader(bytes.NewReader(file), test.to, ReaderOptions{BoundName: test.boundName, Signer: signer.Public()})
-		if err == nil {
-			_, err = io.ReadAll(reader)
-		}
+		for _, options := range []ReaderOptions{{Signer: signer.Public()}, {Known: []*VerifyingKey{signer.Public()}}} {
+			options.BoundName = test.boundName
 
-		if !errors.Is(err, test.want) {
-			t.Errorf("%s: got %v", name, err)
+			reader, err := NewReader(bytes.NewReader(file), test.to, options)
+			if err == nil {
+				_, err = io.ReadAll(reader)
+			}
+
+			// Without a signer to insist on, somebody unknown is no error, but is not verified either.
+			if unknown := options.Known != nil && (name == "another fingerprint" || name == "none"); unknown && err == nil && !reader.Verified() {
+				continue
+			}
+
+			if !errors.Is(err, test.want) {
+				t.Errorf("%s: got %v", name, err)
+			}
 		}
 	}
 }
@@ -402,6 +411,59 @@ func TestSecretsAreNotLogged(t *testing.T) {
 			if strings.Contains(log.String(), secret) {
 				t.Errorf("%s: it shows a secret: %s", name, log.String())
 			}
+		}
+	}
+}
+
+// TestKnown has signers that are checked only if the content says that it is from one of them.
+func TestKnown(t *testing.T) {
+	key, err := GenerateKey(PostQuantum)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	anna, annaErr := GenerateSigningKey()
+	eve, eveErr := GenerateSigningKey()
+
+	if err := errors.Join(annaErr, eveErr); err != nil {
+		t.Fatal(err)
+	}
+
+	known := []*VerifyingKey{eve.Public(), anna.Public()}
+
+	for name, test := range map[string]struct {
+		signer   *SigningKey
+		known    []*VerifyingKey
+		verified bool
+	}{
+		"known": {anna, known, true}, "unknown": {anna, known[:1], false}, "not signed": {nil, known, false},
+	} {
+		var sealed bytes.Buffer
+
+		writer, err := NewWriter(&sealed, key.Public(), WriterOptions{BoundName: "x", FileName: "x", Signer: test.signer})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err = writer.Write([]byte("content")); err != nil {
+			t.Fatal(err)
+		}
+
+		if err = writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		reader, err := NewReader(&sealed, key, ReaderOptions{BoundName: "x", Known: test.known})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if reader.Verified() {
+			t.Errorf("%s: verified before the end", name)
+		}
+
+		if data, err := io.ReadAll(reader); string(data) != "content" || err != nil || reader.Verified() != test.verified {
+			t.Errorf("%s: got %q, %v, %v", name, data, reader.Verified(), err)
 		}
 	}
 }

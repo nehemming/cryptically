@@ -31,6 +31,7 @@ func TestLoad(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("XDG_CONFIG_HOME", home)
 			t.Setenv(config.PathVariable, "")
+			t.Setenv(config.KeysVariable, "")
 			t.Setenv(config.KeyTypeVariable, test.keyType)
 			t.Setenv(config.ExtensionVariable, test.extension)
 
@@ -39,6 +40,10 @@ func TestLoad(t *testing.T) {
 				if err := errors.Join(os.Mkdir(filepath.Dir(path), 0o700), os.WriteFile(path, []byte(test.file), 0o600)); err != nil {
 					t.Fatal(err)
 				}
+			}
+
+			if test.err == nil {
+				test.want.Keys = filepath.Join(home, "cryptically", "keys")
 			}
 
 			if got, err := config.Load(); got != test.want || !errors.Is(err, test.err) {
