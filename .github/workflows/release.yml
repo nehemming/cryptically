@@ -87,8 +87,9 @@ jobs:
   sign:
     name: Sign for macOS
     needs: build
-    # GitHub gives the Apple secrets to this environment only, and only for a version tag.
-    environment: apple
+    # GitHub gives the secrets to this environment only, and only for a version tag. This job asks for
+    # those of Apple, and the last one for the key of the tap.
+    environment: homebrew-tap
     runs-on: ubuntu-latest
     timeout-minutes: 65 # Apple usually checks a program in minutes, but can take longer
     steps:

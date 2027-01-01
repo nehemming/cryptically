@@ -74,9 +74,9 @@ Do this once, before the first release:
 - **Actions:** allow only those of GitHub, and require a full commit SHA for each. Give workflows read access by default.
 - **Releases:** turn on immutable releases.
 - **Security:** turn on private vulnerability reporting, which `SECURITY.md` links to, secret scanning, push protection, CodeQL's default setup, and Dependabot's alerts and security updates.
-- **An environment named `apple`**, which only tags that match `v*` can use, with these secrets:
+- **An environment named `homebrew-tap`**, which only tags that match `v*` can use, with these secrets:
   - `APPLE_CERTIFICATE_P12`: a certificate of the type **Developer ID Application**, exported with its private key as a `.p12` file, and encoded with `base64`.
   - `APPLE_CERTIFICATE_PASSWORD`: the password of that file.
   - `APPLE_API_KEY`: the text of the `.p8` file of a team key from App Store Connect, with the role Developer.
   - `APPLE_API_KEY_ID` and `APPLE_API_ISSUER_ID`: the IDs that App Store Connect shows for that key.
-- **An environment named `homebrew-tap`**, which only tags that match `v*` can use, with the secret `HOMEBREW_TAP_KEY`. This is the private half of a deploy key with write access to `nehemming/homebrew-tap`.
+  - `HOMEBREW_TAP_KEY`: the private half of a deploy key with write access to `nehemming/homebrew-tap`.
