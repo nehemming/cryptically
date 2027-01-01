@@ -2,7 +2,7 @@
 
 This project uses [semantic versioning](https://semver.org).
 
-## Unreleased
+## v0.1.0
 
 One program, `cryptically`, replaces `gocrypt` and `gokeygen`, and the package `cryptically` replaces `filecrypto`.
 
