@@ -40,6 +40,13 @@ func SplitShares(key []byte, shares, needed int) ([][]string, error) {
 		return nil, ErrTooLarge
 	}
 
+	impossible := fmt.Errorf("%w: from 2 to %d can be needed, and that is at most the number of sheets", ErrSheets, MaxShares)
+
+	// Each number has one byte in the header.
+	if len(key) == 0 || shares > MaxShares || needed > MaxShares {
+		return nil, impossible
+	}
+
 	// The checksum shows whether the right key comes back. It is divided too, so that no share has it.
 	sum := sha256.Sum256(key)
 	secret := bytes.Join([][]byte{sum[:], key}, nil)
@@ -47,8 +54,8 @@ func SplitShares(key []byte, shares, needed int) ([][]string, error) {
 	defer clear(secret)
 
 	divided, err := shamir.Split(secret, shares, needed)
-	if err != nil || len(key) == 0 {
-		return nil, fmt.Errorf("%w: from 2 to %d can be needed, and that is at most the number of sheets", ErrSheets, MaxShares)
+	if err != nil {
+		return nil, impossible
 	}
 
 	header := make([]byte, setSize, shareHeaderSize)
