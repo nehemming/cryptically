@@ -20,11 +20,27 @@ To receive encrypted files from someone, send them your public key. For files of
 
 ## Install
 
-With [Go](https://go.dev/dl/) 1.27 or later:
+**macOS**, with [Homebrew](https://brew.sh):
+
+```bash
+brew install --cask nehemming/tap/cryptically
+```
+
+**Ubuntu or Debian**: download the `.deb` file from the [releases page](https://github.com/nehemming/cryptically/releases/latest), and install it. On an ARM computer, use `arm64` in place of `amd64`:
+
+```bash
+sudo apt install ./cryptically-linux-amd64.deb
+```
+
+**Windows**: download `cryptically-windows-amd64.msi` from the [releases page](https://github.com/nehemming/cryptically/releases/latest), and open it. Windows may show a warning, because the installer has no publisher's signature.
+
+**With [Go](https://go.dev/dl/)** 1.27 or later, on any of these:
 
 ```bash
 go install github.com/nehemming/cryptically/cmd/cryptically@latest
 ```
+
+The first time it runs, a downloaded copy checks itself against the checksums of its release, which needs an internet connection. The [security guide](docs/security.md#check-that-the-program-is-genuine) shows how to check where a download came from.
 
 ## Encrypt and decrypt a file
 
