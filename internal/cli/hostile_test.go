@@ -48,7 +48,7 @@ func TestMissingKeyIsNotAFile(t *testing.T) {
 	p.write("bob", p.read("mallory_signing_public.pem"))
 
 	p.run(1, "encrypt", "-k", "anna", "notes")
-	p.wantError("to use the file, write ./anna")
+	p.wantError("to use the file, write ." + string(filepath.Separator) + "anna")
 	p.run(0, "encrypt", "-k", "me", "--sign", "mallory_signing_private.pem", "notes")
 	p.run(1, "decrypt", "--signer", "bob", "-o", t.TempDir(), "notes.encoded")
 	p.run(0, "decrypt", "--signer", "./bob", "-o", t.TempDir(), "notes.encoded")

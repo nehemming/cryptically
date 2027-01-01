@@ -587,17 +587,20 @@ func TestPassphraseKeepsEverything(t *testing.T) {
 	p.wantError("would be lost")
 	p.run(1, "key", "passphrase", "-")
 
+	key := "me_private.pem"
+
 	if runtime.GOOS != "windows" {
-		if err := os.Symlink("me_private.pem", "link.pem"); err != nil {
+		key = "link.pem"
+		if err := os.Symlink("me_private.pem", key); err != nil {
 			t.Fatal(err)
 		}
+	}
 
-		p.answers = []string{passphrase, passphrase}
-		p.run(0, "key", "passphrase", "link.pem")
+	p.answers = []string{passphrase, passphrase}
+	p.run(0, "key", "passphrase", key)
 
-		if !strings.Contains(p.read("me_private.pem"), "PROTECTED") {
-			t.Error("the key itself is not protected")
-		}
+	if !strings.Contains(p.read("me_private.pem"), "PROTECTED") {
+		t.Error("the key itself is not protected")
 	}
 
 	before := p.read("me_private.pem")
