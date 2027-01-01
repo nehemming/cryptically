@@ -52,7 +52,6 @@ These problems were found in reviews before the first release, and fixed:
 - Random names have 128 random bits, and not 48.
 - New RSA keys have 4096 bits, and not 2048.
 - New files are readable by their owner only, and nothing is replaced without `--force`.
-- GitHub Actions replaces CircleCI.
 
 ### Removed
 
