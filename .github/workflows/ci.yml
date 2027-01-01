@@ -1,0 +1,129 @@
+# These run on Linux and Windows only. Run "make check" on a Mac to test there.
+name: CI
+
+on:
+  # The release workflow runs these checks first.
+  workflow_call:
+  pull_request:
+  push:
+    branches: [main]
+  # Weekly, so a newly published vulnerability is found without a push.
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: make ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [deps-check fmt-check, build-platforms, release-check, snapshot test-deb next-msi, cover, test-race, fuzz, independent, vuln]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - run: make ${{ matrix.target }}
+      - if: startsWith(matrix.target, 'snapshot')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-installer
+          path: |
+            dist/release/cryptically-windows-amd64.msi
+            dist/next/cryptically-windows-amd64.msi
+          if-no-files-found: error
+          retention-days: 1
+
+  test:
+    name: Tests on ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: Linux, os: ubuntu-latest}
+          - {name: Windows, os: windows-latest}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+      - run: go run ./cmd/cryptically version
+
+  windows-installer:
+    name: Install and remove on Windows
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-installer
+          path: dist
+      - shell: pwsh
+        run: |
+          function Invoke-Installer($option, $directory) {
+            $run = Start-Process msiexec -ArgumentList $option, $directory\cryptically-windows-amd64.msi, /qn, /l*v, log.txt -Wait -PassThru
+            if ($run.ExitCode -ne 0) { Get-Content log.txt; throw "msiexec $option failed: $($run.ExitCode)" }
+          }
+          function Test-InPath { [Environment]::GetEnvironmentVariable('Path', 'Machine') -like '*\cryptically\*' }
+
+          Invoke-Installer /i dist\release
+          & "$env:ProgramFiles\cryptically\cryptically.exe" version
+          if ($LASTEXITCODE -ne 0) { throw 'cryptically does not run' }
+          if (-not (Test-InPath)) { throw 'cryptically is not in PATH' }
+
+          # A release has to replace its candidate, although Windows sees the same version.
+          Invoke-Installer /i dist\next
+          & "$env:ProgramFiles\cryptically\cryptically.exe" version
+          if ($LASTEXITCODE -ne 0) { throw 'cryptically does not run after it was replaced' }
+          if (-not (Test-InPath)) { throw 'cryptically is not in PATH after it was replaced' }
+          $installed = @(Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq cryptically)
+          if ($installed.Count -ne 1) { throw "cryptically is installed $($installed.Count) times" }
+
+          Invoke-Installer /x dist\next
+          if (Test-Path "$env:ProgramFiles\cryptically") { throw 'the program is still there' }
+          if (Test-InPath) { throw 'cryptically is still in PATH' }
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - run: make lint
+
+  # The one check that a pull request has to pass, so that GitHub's settings need only its name.
+  passed:
+    name: All checks passed
+    if: always()
+    needs: [check, test, windows-installer, lint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every job succeeded
+        run: |
+          echo "$RESULTS"
+          [[ "$RESULTS" == "success success success success" ]]
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}

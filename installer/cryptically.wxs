@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The Windows installer. build-msi.sh makes it with wixl, which understands this subset of WiX 3. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <!-- UpgradeCode is how Windows knows that a later version replaces this one. Never change it. -->
+  <Product Id="*" Name="cryptically" Manufacturer="Neil Hemming" Language="1033" Version="$(var.Version)" UpgradeCode="4C2C1AAE-F004-444D-B32A-F5515A89D4E0">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Description="cryptically $(var.Version)" />
+    <!-- A version for Windows has only numbers, so v1.2.3-rc.1 and v1.2.3 are both 1.2.3 to it. The same
+         version has to replace itself, or both would be installed. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A later version of cryptically is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/nehemming/cryptically" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <!-- Only an administrator can write to Program Files, so other programs cannot replace cryptically. -->
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="cryptically">
+          <Component Id="Program" Guid="F0350A04-6520-412E-AF22-D3F8CF50109B" Win64="yes">
+            <File Id="cryptically.exe" Name="cryptically.exe" Source="$(var.Program)" KeyPath="yes" />
+            <Environment Id="Path" Name="PATH" Value="[INSTALLDIR]" Action="set" Part="last" Permanent="no" System="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+
+    <Feature Id="Main" Title="cryptically" Level="1">
+      <ComponentRef Id="Program" />
+    </Feature>
+  </Product>
+</Wix>
